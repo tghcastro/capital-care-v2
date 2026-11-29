@@ -62,13 +62,19 @@ export interface Account {
   name: string;
 }
 
-/** A non-2xx answer: `detail` is the API's message when it sent one. */
+/**
+ * A non-2xx answer: `detail` is the API's message when it sent one. An unexpected failure carries
+ * a `reference` that matches the server's log entry; the message then shows the generic text and
+ * the reference, so the person can quote it.
+ */
 export class ApiError extends Error {
   readonly status: number;
-  constructor(status: number, detail: string) {
-    super(detail);
+  readonly reference: string | undefined;
+  constructor(status: number, detail: string, reference?: string) {
+    super(reference ? `Something went wrong (reference: ${reference})` : detail);
     this.name = 'ApiError';
     this.status = status;
+    this.reference = reference;
   }
 }
 
@@ -90,15 +96,21 @@ export function createApiClient({ baseUrl, userId }: ApiClientOptions) {
     const response = await fetch(`${baseUrl}${path}`, init);
     if (!response.ok) {
       let detail = 'Something went wrong';
+      let reference: string | undefined;
       try {
         const parsed: unknown = await response.json();
-        if (typeof parsed === 'object' && parsed !== null && 'detail' in parsed) {
-          if (typeof parsed.detail === 'string' && parsed.detail) detail = parsed.detail;
+        if (typeof parsed === 'object' && parsed !== null) {
+          if ('detail' in parsed && typeof parsed.detail === 'string' && parsed.detail) {
+            detail = parsed.detail;
+          }
+          if ('reference' in parsed && typeof parsed.reference === 'string' && parsed.reference) {
+            reference = parsed.reference;
+          }
         }
       } catch {
         // keep the generic message
       }
-      throw new ApiError(response.status, detail);
+      throw new ApiError(response.status, detail, reference);
     }
     if (response.status === 204) return undefined as T;
     return (await response.json()) as T;

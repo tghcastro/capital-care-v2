@@ -27,6 +27,7 @@ export { getLedgerConfig } from './config.js';
 export { runBackupCommand, runMigrateCommand, runRestoreCommand } from './backup/backup.command.js';
 export type { Category, CategoryNode } from './category/category.types.js';
 export type { LedgerLogger } from './shared/logger.js';
+export { DomainError } from './shared/errors.js';
 export type { Account } from './account/account.types.js';
 export type { Transaction, Occurrence } from './transaction/transaction.types.js';
 

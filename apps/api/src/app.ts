@@ -10,8 +10,12 @@ import express from 'express';
 import helmet from 'helmet';
 import { pino } from 'pino';
 import { createLedgerRouters, type LedgerLogger } from '@capital-care/ledger';
+import { createErrorHandler, type ErrorLogger } from './middleware/error-handler.js';
 
-export function createApp(options: { logger?: LedgerLogger } = {}): express.Express {
+/** The app's logger: business records from the modules, and unexpected errors. */
+export type AppLogger = LedgerLogger & ErrorLogger;
+
+export function createApp(options: { logger?: AppLogger } = {}): express.Express {
   // Structured JSON logs on stdout (docs/tech/definitions/logging.md). Tests pass their own logger.
   const logger = options.logger ?? pino();
   const app = express();
@@ -54,23 +58,7 @@ export function createApp(options: { logger?: LedgerLogger } = {}): express.Expr
   }
 
   // Error handling middleware (last in the chain)
-  app.use(
-    (
-      err: Error & { statusCode?: number },
-      _req: express.Request,
-      res: express.Response,
-      _next: express.NextFunction,
-    ): void => {
-      console.error('Unhandled error:', err);
-      res.status(err.statusCode || 500).json({
-        type: 'about:blank',
-        title: err.constructor.name,
-        status: err.statusCode || 500,
-        detail: err.message,
-        instance: _req.url,
-      });
-    },
-  );
+  app.use(createErrorHandler(logger));
 
   return app;
 }
