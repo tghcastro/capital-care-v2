@@ -2,8 +2,12 @@
 # Claude Code plans, builds, verifies, opens the pull request and turns on auto-merge, acting as the
 # agent's own account `tghcastro-bot` through its token. See docs/operations/ship.md and ADR-010.
 #
-# Started by hand (Actions tab -> Ship -> Run workflow) by an approver listed in
-# .github/human-approval.json. CAP-39 adds the automatic start when a PRD is merged.
+# Started in two ways (CAP-39):
+# - on a push to main that approves a PRD: the merge of the PRD pull request is the approval. The
+#   `resolve` job (scripts/ship_trigger.py) finds each .prd/*.md the push made approved and its CAP-n,
+#   and logs why any other change under .prd/ starts nothing;
+# - by hand (Actions tab -> Ship -> Run workflow) with the issue code, to resume after a stop.
+# Either way only an approver listed in .github/human-approval.json starts a run.
 #
 # Secrets: AGENT_GITHUB_TOKEN (the bot's fine-grained token), LINEAR_API_KEY (stop messages and the
 # run summary on the issue), CLAUDE_CODE_OAUTH_TOKEN (shared with code-review).
@@ -11,6 +15,9 @@
 name: Ship
 
 on:
+  push:
+    branches: [main]
+    paths: ['.prd/**']
   workflow_dispatch:
     inputs:
       issue:
@@ -26,19 +33,56 @@ on:
 permissions:
   contents: read
 
-# One feature at a time. A second run waits; it never cancels a running one.
-concurrency:
-  group: ship
-  cancel-in-progress: false
-
 env:
   PYTHONDONTWRITEBYTECODE: '1'
 
 jobs:
+  # Which issues this run ships: the input of a manual run, or the PRDs a push to main approved.
+  resolve:
+    name: resolve
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      runs: ${{ steps.runs.outputs.runs }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ github.event_name == 'push' }}
+        with:
+          fetch-depth: 0 # the diff from the commit before the push
+          persist-credentials: false
+      - name: Find the issues to ship
+        id: runs
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+          ACTOR: ${{ github.actor }}
+          ISSUE: ${{ inputs.issue }}
+          RELEASE: ${{ inputs.release && 'true' || 'false' }}
+        run: |
+          if [ "$EVENT" = "push" ]; then
+            runs="$(python3 scripts/ship_trigger.py --before "$BEFORE" --after "$AFTER" --actor "$ACTOR")"
+          else
+            runs="$(jq -cn --arg issue "$ISSUE" --argjson release "$RELEASE" '[{issue: $issue, prd: "", release: $release}]')"
+          fi
+          echo "Runs to start: $runs"
+          echo "runs=$runs" >> "$GITHUB_OUTPUT"
+
   ship:
-    name: ship
+    name: ship ${{ matrix.run.issue }}
+    needs: resolve
+    if: ${{ needs.resolve.outputs.runs != '[]' }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
+    strategy:
+      matrix:
+        run: ${{ fromJSON(needs.resolve.outputs.runs) }}
+      max-parallel: 1 # two PRDs approved by one push run one after the other
+      fail-fast: false
+    # One feature at a time, across runs too. A second run waits; it never cancels a running one.
+    concurrency:
+      group: ship
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -48,7 +92,7 @@ jobs:
 
       - name: Check the input, the caller and the secrets
         env:
-          ISSUE: ${{ inputs.issue }}
+          ISSUE: ${{ matrix.run.issue }}
           ACTOR: ${{ github.actor }}
           HAS_AGENT_TOKEN: ${{ secrets.AGENT_GITHUB_TOKEN != '' }}
           HAS_LINEAR_KEY: ${{ secrets.LINEAR_API_KEY != '' }}
@@ -85,6 +129,25 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
 
+      - name: Tell the Linear issue the run started
+        env:
+          LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}
+          ISSUE: ${{ matrix.run.issue }}
+          PRD: ${{ matrix.run.prd }}
+          EVENT: ${{ github.event_name }}
+          ACTOR: ${{ github.actor }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ "$EVENT" = "push" ]; then
+            how="the merge of the approved PRD ${PRD} into main, by ${ACTOR}"
+          else
+            how="${ACTOR}, by hand"
+          fi
+          printf 'Ship run started on %s\n\nStarted by: %s\nRun: %s\n' "$ISSUE" "$how" "$RUN_URL" \
+            > "$RUNNER_TEMP/start-comment.md"
+          python3 scripts/linear.py comment "$ISSUE" --body-file "$RUNNER_TEMP/start-comment.md" \
+            || echo "::warning::Could not post the start comment on ${ISSUE}; the run goes on."
+
       - name: Run the ship skill
         id: claude
         timeout-minutes: 110 # under the job limit, so the report step below still runs
@@ -100,9 +163,10 @@ jobs:
           bot_name: tghcastro-bot
           bot_id: ${{ steps.bot.outputs.id }}
           prompt: |
-            Use the ship skill (.claude/skills/ship/SKILL.md) for ${{ inputs.issue }}.
+            Use the ship skill (.claude/skills/ship/SKILL.md) for ${{ matrix.run.issue }}.
 
-            Release: ${{ inputs.release && 'yes' || 'no' }}
+            Release: ${{ matrix.run.release && 'yes' || 'no' }}
+            PRD: ${{ matrix.run.prd || 'not given (find it from the issue)' }}
             Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
             Outcome file: ${{ runner.temp }}/ship-outcome
 
@@ -121,7 +185,7 @@ jobs:
         if: ${{ always() }}
         env:
           LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}
-          ISSUE: ${{ inputs.issue }}
+          ISSUE: ${{ matrix.run.issue }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           OUTCOME_FILE: ${{ runner.temp }}/ship-outcome
           EXECUTION_FILE: ${{ steps.claude.outputs.execution_file }}

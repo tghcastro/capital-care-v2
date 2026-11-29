@@ -59,7 +59,7 @@ flowchart TD
 
 - **Rules:** anything under `docs/tech/`, `docs/adr/`, `docs/workflow.md`, or any `AGENTS.md`.
 - **Guardrails:** `.github/workflows/`, `.github/dependabot.yml`, `.github/spec-gates-exempt.txt`,
-  `.github/human-approval.json`, `.github/CODEOWNERS`, the gate scripts in `scripts/`, everything under `.claude/`
+  `.github/human-approval.json`, `.github/CODEOWNERS`, the gate scripts in `scripts/` and `scripts/ship_trigger.py`, everything under `.claude/`
   (permissions, hooks, skills), `.githooks/`.
 - **Runtime and supply chain:** `.nvmrc`, `.npmrc`, `.pnpmfile.cjs`; a **new library** in any
   `package.json` (production or development; version bumps do not count); a changed

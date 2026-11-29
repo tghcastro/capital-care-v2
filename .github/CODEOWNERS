@@ -17,6 +17,7 @@ AGENTS.md                       @tghcastro
 /scripts/human_approval.py      @tghcastro
 /scripts/code_review_report.py  @tghcastro
 /scripts/approval_labels.py     @tghcastro
+/scripts/ship_trigger.py        @tghcastro
 /.claude/                       @tghcastro
 /.githooks/                     @tghcastro
 /.nvmrc                         @tghcastro
