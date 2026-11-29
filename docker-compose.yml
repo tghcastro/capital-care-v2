@@ -4,17 +4,19 @@
 # capital-care-dev (profile `dev`): builds the image locally from source. The database
 #   lives in tmpfs (RAM), so it is discarded whenever the container stops or restarts —
 #   every `up` starts from an empty database. Host port 3000.
-# capital-care-prd (profile `prod`): pulls the `latest` published image from GHCR instead
-#   of building locally. The database persists in the named volume `capital-care-data`,
-#   so it survives restarts. Backups go to the host folder BACKUP_HOST_DIR (default
-#   ./backups). Host port 8000.
+# capital-care-prd (profile `prod`): pulls a release image from GHCR instead of building
+#   locally. The version is PRD_IMAGE_TAG (for example 0.3.0, set in .env); when it is unset
+#   the pull fails on purpose, so production never runs an unreleased build. The database
+#   persists in the named volume `capital-care-data`, so it survives restarts. Backups go to
+#   the host folder BACKUP_HOST_DIR (default ./backups); the migration step backs up the
+#   database there before it applies a pending migration (CAP-37). Host port 8000.
 #
 # The container always listens on 3000 internally; only the published host port differs
 # between the two services.
 #
 # Usage:
 #   docker compose --profile dev up --build     # DEV: build locally, clean DB every run
-#   docker compose --profile prod up -d         # PRD: pull latest, persistent DB
+#   docker compose --profile prod up -d         # PRD: pull PRD_IMAGE_TAG, persistent DB
 
 services:
   capital-care-dev:
@@ -44,7 +46,9 @@ services:
   capital-care-prd:
     profiles:
       - prod
-    image: ghcr.io/tghcastro/capital-care-v2:latest
+    # A release version, never `latest` (docs/tech/definitions/ci-cd.md#releases). The default
+    # is a tag that does not exist, so a missing PRD_IMAGE_TAG fails the pull and names it.
+    image: ghcr.io/tghcastro/capital-care-v2:${PRD_IMAGE_TAG:-unset-PRD_IMAGE_TAG}
     pull_policy: always
     init: true
     env_file:
