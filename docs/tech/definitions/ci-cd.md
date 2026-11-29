@@ -37,7 +37,7 @@ Defined in [.github/workflows/code-review.yml](../../../.github/workflows/code-r
 - **Re-reviews:** when the last reviewed commit is still in the branch, the next run re-checks the open findings and reviews only the new commits. A previous open blocking finding missing from the new result is carried over as open.
 - **Label changes** re-judge the last result without a new review, in their own concurrency group, so they never cancel a running review.
 - **Dependabot** pull requests pass without a review.
-- **Outcome labels:** each run leaves exactly one of `ai-review: clean`, `ai-review: fixed` or `ai-review: overridden` on a passing PR, and none on a failing one, from the review history kept in the summary comment. They are for reporting only and are never set by hand ([operations/code-review.md](../../operations/code-review.md#outcome-labels-reporting)).
+- **Outcome labels:** each run leaves exactly one of `ai-review: clean`, `ai-review: fixed` or `ai-review: overridden` on a passing PR, and none on a failing one, from the review history kept in the summary comment. They are for reporting only and are never set by hand ([operations/code-review.md](../../operations/code-review.md#labels)).
 - **Switch:** the repository variable `AUTO_REVIEW`. Unset or `on` runs the review; `off` skips it and the check fails with "waiting for human review" until the owner adds `review-override`.
 - The action restores `.claude/` from the base branch, so a PR cannot change the reviewer that judges it. The output schema is also read from the base commit.
 
