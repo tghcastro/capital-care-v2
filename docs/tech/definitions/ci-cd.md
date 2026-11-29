@@ -2,16 +2,17 @@
 
 ## Pipeline
 
-Defined in [.github/workflows/ci-cd.yml](../../../.github/workflows/ci-cd.yml). Four jobs run in order:
+Defined in [.github/workflows/ci-cd.yml](../../../.github/workflows/ci-cd.yml). Five jobs run in order:
 
 ```
-test ──► security ──► build ──► publish
+test ──► security ──► build ──► publish ──► release
 ```
 
 - **test:** install with the frozen lockfile, then type-check, build, and run all tests with coverage (`pnpm test:coverage`: the `node` Vitest project for the ledger module and the API app, and the `web` project for `apps/web`). The step fails when a coverage threshold is not met (see [testing.md](./testing.md#coverage)). The HTML, JSON and text reports are uploaded as the `coverage-report` artifact (14-day retention, also when the run fails). Type-check, lint and build also cover `apps/web`. `pnpm type-check` runs the `type-check` script of every workspace package, so it checks the source and tests of each one without a prior build. `modules/ledger` and `apps/api` use a `tsconfig.typecheck.json` that adds the tests the build config leaves out (`__test__/`, `apps/api/test/`); the `apps/api` one also resolves the workspace packages from source instead of through project references.
 - **security:** a production dependency audit that fails only on `critical` advisories. A second audit lists all advisories in the log and does not fail the run. On pull requests, dependency review also runs.
 - **build:** build the `runtime` stage of the [Dockerfile](../../../Dockerfile). Load the image, start it, and check that `GET /health` returns `{"status":"ok"}` within 30 seconds, then that `GET /` returns `200` with `text/html` (the web app is served from the same image). Then start the same image again in a new container with no volume, so the database is empty on every run, and run the whole [Bruno collection](../../../tools/bruno/capital-care) against it with the Bruno CLI (`@usebruno/cli`, pinned to an exact version) and the `CI` environment. A failing request fails the job, so nothing is published. The JUnit, JSON and HTML reports are uploaded as the `bruno-results` artifact (14-day retention, also when the run fails). The image is passed to the next job as an artifact (one-day retention, pushes only).
 - **publish:** runs only on pushes to `main` and version tags, never on pull requests. It pushes the same image that was built and smoke-tested, not a rebuild.
+- **release:** runs only on version tags, after publish. It logs in to GHCR, pulls the version tag back from the registry and runs the same smoke check as build (`/health` within 30 seconds, then `GET /` with `text/html`) on the image as published. Then it writes the notes with [scripts/release_notes.py](../../../scripts/release_notes.py) and creates the GitHub Release for the tag (`gh release create --verify-tag`). A failed smoke check creates no GitHub Release. See [Releases](#releases).
 
 ## Spec Gates
 
@@ -55,7 +56,7 @@ Defined in [.github/workflows/human-approval.yml](../../../.github/workflows/hum
 |---|---|
 | Pull request to `main` | test, security, build (no publish) |
 | Push to `main` | test, security, build, publish |
-| Push of a tag matching `v*.*.*` | test, security, build, publish |
+| Push of a tag matching `v*.*.*` | test, security, build, publish, release |
 
 `spec-gates` runs on pull requests to `main` only (opened, synchronize, reopened, edited), in its own workflow. `code-review` (pull_request) and `human-approval` (pull_request_target) run on pull requests to `main` only, also when a label is added or removed, each in its own workflow.
 
@@ -71,6 +72,7 @@ Every job declares `timeout-minutes`, so a hung job ends on its own instead of r
 | security | ci-cd.yml | 10 |
 | build | ci-cd.yml | 20 |
 | publish | ci-cd.yml | 15 |
+| release | ci-cd.yml | 10 |
 | spec-gates | spec-gates.yml | 20 |
 | code-review | code-review.yml | 20 |
 | human-approval | human-approval.yml | 5 |
@@ -88,11 +90,35 @@ Images are published to GitHub Container Registry at `ghcr.io/tghcastro/capital-
 - The git tag `vX.Y.Z` is the source of truth for versions. Version fields in `package.json` are not edited for releases.
 - A release tag must point at a commit reachable from `origin/main`. The publish job checks this with `git merge-base --is-ancestor` and fails before pushing otherwise.
 - Every publish includes a build provenance attestation for the pushed image digest.
+- Production (the `prod` Compose profile) runs a release version from `PRD_IMAGE_TAG`, never `latest`. When it is unset, the image tag defaults to `unset-PRD_IMAGE_TAG`, which does not exist, so the pull fails and names the variable.
+
+## Releases
+
+Decided in [ADR-007](../../adr/007-release-policy.md). Who may cut a release, and when the agent stops instead, is the [release policy](../../workflow.md#release-policy) (RP-1).
+
+- **When:** in batches, when the owner asks for a release. Merges to `main` publish `latest` and `sha-<sha>` only.
+- **How:** [scripts/release.sh](../../../scripts/release.sh) `[--dry-run] [<version>]`. It refuses uncommitted changes, fast-forwards `main` to `origin/main`, picks the version, prints the release notes, creates the annotated tag `v<version>` and pushes it. `--dry-run` prints the version and the notes and creates nothing.
+- **Version:** with no version given, it comes from the non-merge commits since the newest `vX.Y.Z` tag reachable from `main`, by their Conventional Commit type ([git.md](./git.md#commit-messages)):
+
+  | Commits since the last release | Bump | Without a version, the script |
+  |---|---|---|
+  | A breaking change (`type!:` or a `BREAKING CHANGE:` footer) | major | refuses: the owner chooses the version, also to stay on `0.x` |
+  | At least one `feat` | minor | releases |
+  | At least one `fix` | patch | releases |
+  | Only `chore`, `docs`, `test`, `refactor` | none | refuses: nothing to release |
+
+  An explicit version must be `MAJOR.MINOR.PATCH` and higher than the last release.
+- **Release notes:** made by `release_notes.py notes --tag <tag>` from the commits since the previous release tag. They list the **closed issues** (every `CAP-n` after `Closes`, `Fixes` or `Resolves` in a commit body: with squash merge, the pull request description is the body), then the commit subjects grouped as Breaking changes, Features, Fixes and Other changes, then the image and a compare link. `Refs CAP-n` links an issue without listing it as closed. The same notes are in the GitHub Release and in the script's output.
+- **After the tag:** the pipeline publishes `<version>`, `<major>.<minor>` and `sha-<sha>` (not `latest`), then the release job smoke-checks the published image and creates the GitHub Release.
+- **A failed release:** a pushed tag is never moved or deleted. If the release job fails after publish, re-run it; if the code is at fault, the fix ships as the next patch release.
+- **Database safety:** the image's migration step (`dist/migrate.js`, run before the server starts) backs up the database before it applies a pending migration, so deploying a release with a new migration always leaves a backup in the backups folder. If the backup fails, no migration runs and the container exits. See [backup and restore](../../operations/backup-and-restore.md#backup-before-migrations).
+- **Deploy:** not automated. The owner sets `PRD_IMAGE_TAG` to the new version on the production host and runs `docker compose --profile prod up -d`.
+- **Tests:** `scripts/test_release_notes.py` runs with the other script tests in `spec-gates`; `scripts/__test__/release.test.ts` runs `release.sh` against a throwaway repository in the `node` Vitest project.
 
 ## Security Policy
 
 - **Audit gate:** `critical` advisories in production dependencies block the pipeline. Lower severities are reported but do not block. `zod` has a `high` advisory whose fix is a major upgrade, so `high` is not a gate.
-- **Permissions:** every workflow defaults to `contents: read`. Each job grants only what it needs. Only the publish job can write packages and attestations. `code-review` and `human-approval` can write pull requests (comments and removing their labels); `code-review` also gets `id-token: write` for the Claude GitHub App.
+- **Permissions:** every workflow defaults to `contents: read`. Each job grants only what it needs. Only the publish job can write packages and attestations. Only the release job can write repository contents (to create the GitHub Release); it reads packages to pull the published image. `code-review` and `human-approval` can write pull requests (comments and removing their labels); `code-review` also gets `id-token: write` for the Claude GitHub App.
 - **Checkout credentials:** every `actions/checkout` step sets `persist-credentials: false`, so the `GITHUB_TOKEN` is not left in `.git/config` for later steps. The publish job's `git fetch origin` works because the repository is public.
 - **Secrets:** one, `CLAUDE_CODE_OAUTH_TOKEN`, used only by the `code-review` job (the owner's Claude subscription token). Everything else uses the built-in `GITHUB_TOKEN`. Repository variable: `AUTO_REVIEW` (see [Code Review](#code-review)).
 - **Untrusted input:** event text (titles, labels, logins) reaches `run:` scripts only through `env:`, never interpolated into the script.
