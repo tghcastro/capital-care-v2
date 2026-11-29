@@ -52,6 +52,18 @@ Both gates count their label only when an approver added it: [scripts/approval_l
 - It runs on `pull_request_target`: the workflow, the script and the rules come from the base branch, so a PR cannot weaken them. It never checks out or runs PR code: it fetches the PR head as data and only reads blobs and diffs with git.
 - The rules file is read at the base commit; the PR that first adds it falls back to the working-tree copy.
 
+## Ship
+
+Defined in [.github/workflows/ship.yml](../../../.github/workflows/ship.yml). One job, `ship`, started by hand (`workflow_dispatch`) with a Linear issue code and a `release` box. It runs the [`ship`](../../../.claude/skills/ship/SKILL.md) skill with `anthropics/claude-code-action` (model `opus`), which takes the issue from its approved PRD to a merged pull request, and cuts a release when asked. Who does what and the setup: [operations/ship.md](../../operations/ship.md). Decision: [ADR-010](../../adr/010-run-the-ship-agent-in-github-actions.md).
+
+- **Who can start it:** only a login in `approvers` in [.github/human-approval.json](../../../.github/human-approval.json). The first step also checks the issue code and that the three secrets exist, and names what is missing.
+- **Identity:** the action gets the bot's token (`AGENT_GITHUB_TOKEN`) as `github_token`, with `bot_name: tghcastro-bot` and the bot's user id (looked up with `GITHUB_TOKEN`). Commits, pushes, the PR, auto-merge and the release tag are made as `tghcastro-bot`, and its pushes start the PR workflows (pushes made with `GITHUB_TOKEN` start none). The job's own `GITHUB_TOKEN` has `contents: read` only.
+- **Tools:** read and edit files, sub-agents, and `Bash` limited to `pnpm`, `node`, `npx playwright`, `git`, `gh pr`, `gh run`, `python3`, `scripts/release.sh` and basic file commands. Force pushes, deleting branches or tags, turning auto-merge off and editing PR labels are denied. The repository's `.claude/settings.json` deny rules also apply.
+- **Secrets in steps:** none is set before `pnpm install`, so install scripts never see one. `LINEAR_API_KEY` is set only on the Claude Code step and the report step.
+- **One run at a time:** `concurrency: ship`, never cancelled by a second run.
+- **Report:** the last step always runs. It writes the outcome and the cost Claude Code reported to the step summary. When the skill did not report `merged`, `released` or `stopped` (time limit, crash), it posts the stop comment on the Linear issue with [scripts/linear.py](../../../scripts/linear.py) and fails the job.
+- **Time:** the Claude Code step stops at 110 minutes, under the job's 120, so the report step still runs.
+
 ## Triggers
 
 | Event | Jobs that run |
@@ -60,7 +72,7 @@ Both gates count their label only when an approver added it: [scripts/approval_l
 | Push to `main` | test, security, build, publish |
 | Push of a tag matching `v*.*.*` | test, security, build, publish, release |
 
-`spec-gates` runs on pull requests to `main` only (opened, synchronize, reopened, edited), in its own workflow. `code-review` (pull_request) and `human-approval` (pull_request_target) run on pull requests to `main` only, also when a label is added or removed, each in its own workflow.
+`spec-gates` runs on pull requests to `main` only (opened, synchronize, reopened, edited), in its own workflow. `code-review` (pull_request) and `human-approval` (pull_request_target) run on pull requests to `main` only, also when a label is added or removed, each in its own workflow. `ship` runs only when started by hand (`workflow_dispatch`).
 
 Concurrent runs are cancelled for pull requests only. Runs on `main` and on tags always finish.
 
@@ -78,6 +90,7 @@ Every job declares `timeout-minutes`, so a hung job ends on its own instead of r
 | spec-gates | spec-gates.yml | 20 |
 | code-review | code-review.yml | 20 |
 | human-approval | human-approval.yml | 5 |
+| ship | ship.yml | 120 (the Claude Code step: 110) |
 | Analyze | codeql.yml | 30 |
 
 ## Image Registry and Tags
@@ -122,7 +135,7 @@ Decided in [ADR-007](../../adr/007-release-policy.md). Who may cut a release, an
 - **Audit gate:** `critical` advisories in production dependencies block the pipeline. Lower severities are reported but do not block. `zod` has a `high` advisory whose fix is a major upgrade, so `high` is not a gate.
 - **Permissions:** every workflow defaults to `contents: read`. Each job grants only what it needs. Only the publish job can write packages and attestations. Only the release job can write repository contents (to create the GitHub Release); it reads packages to pull the published image. `code-review` and `human-approval` can write pull requests (comments and removing their labels) and read issues (who added each label); `code-review` also gets `id-token: write` for the Claude GitHub App.
 - **Checkout credentials:** every `actions/checkout` step sets `persist-credentials: false`, so the `GITHUB_TOKEN` is not left in `.git/config` for later steps. The publish job's `git fetch origin` works because the repository is public.
-- **Secrets:** one, `CLAUDE_CODE_OAUTH_TOKEN`, used only by the `code-review` job (the owner's Claude subscription token). Everything else uses the built-in `GITHUB_TOKEN`. Repository variable: `AUTO_REVIEW` (see [Code Review](#code-review)).
+- **Secrets:** three. `CLAUDE_CODE_OAUTH_TOKEN` (the owner's Claude subscription token), used by `code-review` and `ship`. `AGENT_GITHUB_TOKEN` (the fine-grained token of `tghcastro-bot`: this repository only, Contents and Pull requests read and write, Actions and Commit statuses read, no Workflows or Administration) and `LINEAR_API_KEY` (the owner's Linear personal API key), used only by `ship` ([ADR-010](../../adr/010-run-the-ship-agent-in-github-actions.md)). Everything else uses the built-in `GITHUB_TOKEN`. Repository variable: `AUTO_REVIEW` (see [Code Review](#code-review)).
 - **Untrusted input:** event text (titles, labels, logins) reaches `run:` scripts only through `env:`, never interpolated into the script.
 - **Action pinning:** every third-party action is pinned to a full commit SHA, with the release version in a trailing comment. Dependabot proposes updates to the pins.
 - **CodeQL:** [.github/workflows/codeql.yml](../../../.github/workflows/codeql.yml) analyzes the TypeScript source on pull requests, pushes to `main`, and weekly. Code scanning default setup is disabled, because it conflicts with the workflow file.

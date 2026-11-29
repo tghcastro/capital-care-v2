@@ -1,0 +1,86 @@
+# Ship: From an Approved PRD to a Merged Pull Request
+
+How the agent builds a feature by itself after you approve its PRD: who does what, as which GitHub
+account, the one-time setup, how to start and resume a run, and what to do when it stops. Written
+for the owner.
+
+Decision: [ADR-010](../adr/010-run-the-ship-agent-in-github-actions.md). The skill:
+[`.claude/skills/ship/SKILL.md`](../../.claude/skills/ship/SKILL.md). The workflow:
+[`.github/workflows/ship.yml`](../../.github/workflows/ship.yml). The policies it applies:
+[workflow.md](../workflow.md#approval-policy).
+
+## The flow
+
+| # | Step | Who | Where, as which account |
+|---|---|---|---|
+| 1 | Create the Linear issue `CAP-n` | You | Linear |
+| 2 | Write the PRD with `tlc-prd`; the session opens a PR with only the PRD | You and the agent | A Claude Code session (web or local); the PR is authored by you (web) or the bot (local) |
+| 3 | Review the PRD and confirm it (its `Status:` line says `confirmed by tghcastro, <date>`) | You | The PRD pull request |
+| 4 | Merge the PRD pull request | You | GitHub, `tghcastro` |
+| 5 | Start the run: **Actions → Ship → Run workflow**, type `CAP-n`, tick **release** if you want a release after the merge. (After CAP-39, step 4 starts it for you.) | You | GitHub, `tghcastro` |
+| 6 | Plan (approved by the agent under AP-1, or a stop for you), checks, build, independent verification, push, open the PR, turn on auto-merge | The agent | A GitHub Actions runner, `tghcastro-bot` |
+| 7 | CI, `spec-gates`, `code-review`, `human-approval` on the PR; the agent fixes red checks and review findings | GitHub and the agent | Workflows; fixes pushed as `tghcastro-bot` |
+| 8 | Merge when every required check is green | GitHub auto-merge | — |
+| 9 | Release tag, only if you asked (step 5 box, or `Release: yes` in the issue's Agent notes) | The agent | `tghcastro-bot` |
+| 10 | Run summary on the Linear issue | The agent | Linear, shown as you (your API key) |
+| 11 | Deploy (`PRD_IMAGE_TAG` on the production host) | You | Production host |
+
+Your part after step 5: answer a stop, add `owner-approved` when a PR makes a protected change, and
+deploy.
+
+## When the run stops
+
+The agent stops on any [stop condition](../workflow.md#stop-conditions-and-owner-notification)
+(an open question, a one-way door, a check still red after its fix attempts, the time limit, a gate
+waiting for you, ...). It then:
+
+1. comments on the Linear issue: `Agent stopped on CAP-n`, why, the one decision or action needed,
+   the state of the branch, the limits used, and a link to the run. Linear's Slack integration
+   forwards it to `#capital-care`;
+2. pushes what it finished to the issue's branch and ends the run.
+
+If the run ends without a summary or a stop (it hit the 110-minute ceiling or crashed), the
+workflow's last step posts the stop comment for it.
+
+**To resume:** reply on the Linear issue (your comment is the answer the next run reads), then start
+the run again with the same `CAP-n` (step 5). It continues from the branch, the files and the open
+pull request. For a stop that waits on a gate (SC-9), adding `owner-approved` is enough: the PR is
+already set to auto-merge, so you do not need a new run unless you asked for a release.
+
+## Setup
+
+Once, by you. Nothing here is done by the agent.
+
+1. **The bot's token.** On GitHub, signed in as `tghcastro-bot`: Settings → Developer settings →
+   Personal access tokens → Fine-grained tokens. Resource owner `tghcastro`; repository access
+   **Only select repositories** → `capital-care-v2`. Repository permissions:
+
+   | Permission | Access | For |
+   |---|---|---|
+   | Contents | Read and write | push branches and the release tag |
+   | Pull requests | Read and write | open the PR, turn on auto-merge, update the branch |
+   | Actions | Read-only | watch CI runs |
+   | Commit statuses | Read-only | read the PR checks |
+   | Metadata | Read-only | required by GitHub |
+
+   Leave everything else at **No access**, Workflows and Administration included: the agent never
+   changes CI. If the token you already made has other permissions, edit it to match.
+2. **Save it as a repository secret.** Signed in as `tghcastro`: repository Settings → Secrets and
+   variables → Actions → New repository secret. Name `AGENT_GITHUB_TOKEN`, value the token.
+3. **Linear API key.** In Linear: Settings → Account → Security & access → Personal API keys → New
+   key (free on every plan). Save it as the repository secret `LINEAR_API_KEY`.
+4. **Check Linear's Slack integration** posts the issue comments of the `capital-care` team to
+   `#capital-care` (stops reach Slack only that way).
+5. `CLAUDE_CODE_OAUTH_TOKEN` already exists (used by `code-review`); nothing to do.
+
+The workflow's first step fails, naming the missing secret, until all three are saved.
+
+## Limits of the run
+
+- **Time:** the policy default is 1 hour (`wall_time`). GitHub stops the Claude Code step at 110
+  minutes whatever the limit says, so raising `wall_time` above that needs a workflow change.
+- **Cost:** the run cannot read its own cost while it runs. The run's step summary shows the total
+  cost Claude Code reported, and the stop comments say `not measured`.
+- **One run at a time:** a second run waits for the first to finish.
+- **Who can start it:** only a login listed in `approvers` in
+  [`.github/human-approval.json`](../../.github/human-approval.json).

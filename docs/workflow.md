@@ -17,7 +17,7 @@ Capital Care is a personal finance tracker, but the real product is the **proces
 | **Linear** | Source of truth for work. One issue per feature, labelled by `Type` and `Area`, with blocking links that show the build order. |
 | **Claude Code** | Plans and builds features, opens pull requests, runs on the web, so several features can move forward in parallel. |
 | **GitHub** | Code, pull requests (squash merge), CI/CD with GitHub Actions, CodeQL, Dependabot, container images on GHCR. |
-| **Slack** | `#capital-care` receives updates, a weekly summary that a scheduled Claude task writes from Linear and GitHub, and an immediate message when an agent [stops and needs the owner](#stop-conditions-and-owner-notification). |
+| **Slack** | `#capital-care` receives updates, a weekly summary that a scheduled Claude task writes from Linear and GitHub, and an agent's [stop message](#stop-conditions-and-owner-notification), forwarded from the Linear issue by Linear's Slack integration. |
 
 ## The Flow
 
@@ -107,16 +107,15 @@ SC-1 to SC-3 are the AP-1 failures, named so the notification can cite them. A s
 
 - **Defaults live here**, in this table, and nowhere else.
 - **Override per feature** with one line, in this order of precedence: the `**Limits**:` line in the feature's `plan.md`, then a `Limits:` line in the issue's "Agent notes". Anything not named keeps its default. Format: `**Limits**: fix_attempts=3 wall_time=2h cost_usd=10`. Only the owner sets or raises a limit; an agent never raises its own.
-- **When they are checked.** Before each phase starts (plan, checks, build, verify, pull request) and after every failed test run. The clock starts at the first action on the issue. If the cost cannot be measured in the current environment, the agent says so in its first Linear comment or final report and enforces the other limits; it does not guess a number.
+- **When they are checked.** Before each phase starts (plan, checks, build, verify, pull request) and after every failed test run. The clock starts at the first action of the run. A run resumed after a stop starts a new clock and new fix-attempt counts: the owner's reply is what starts it. If the cost cannot be measured in the current environment, the agent says so in its first Linear comment or final report and enforces the other limits; it does not guess a number.
 
 **When the agent stops**, in this order, and before any other work:
 
 1. **Linear comment** on the issue, using the template below.
-2. **Slack message** in `#capital-care`, using the template below. This is a documented exception to "do not post there unless the user asks", see the root [`AGENTS.md`](../AGENTS.md). It is the only Slack post an agent makes on its own; it applies to stops only.
-3. **Leave the work as it is.** Do not discard changes. Commit finished work and push the feature branch (already authorized by the PRD approval). Do not open or merge a pull request, and do not change the issue status. For SC-9 the pull request already exists: leave it open and put its link in both messages.
-4. **End the run.** Do not wait, poll or retry. The owner's reply in Linear or in the session is what resumes it.
+2. **Leave the work as it is.** Do not discard changes. Commit finished work and push the feature branch (already authorized by the PRD approval). Do not open or merge a pull request, and do not change the issue status. For SC-9 the pull request already exists: leave it open and put its link in the comment.
+3. **End the run.** Do not wait, poll or retry. The owner's reply in Linear or in the session is what resumes it.
 
-If one of the two posts fails, still post the other, then end the run with the same text as the final message. Post once per stop: no repeats for the same stop. Never put secrets, tokens or personal data in either message.
+The agent does not post to Slack itself: Linear's Slack integration forwards the comment to `#capital-care` ([ADR-010](adr/010-run-the-ship-agent-in-github-actions.md), which replaces the Slack step of ADR-005). If the comment cannot be posted, end the run with its text as the final message. Post once per stop: no repeats for the same stop. Never put secrets, tokens or personal data in the comment. A run of the `ship` skill adds the run link as a last line `Run: <link>`.
 
 **Linear comment template**
 
@@ -129,13 +128,7 @@ State: branch <name>, <last commit or "no commits">, <what is done and what is n
 Limits: fix attempts <used>/<max>, wall time <used>/<max>, cost <used>/<max or "not measured">
 ```
 
-**Slack message template** (one line, so it reads in a channel):
-
-```
-:octagonal_sign: CAP-<n> stopped (<SC-code> <condition name>): <why in one sentence>. Needed: <decision or action>. <link to the Linear issue>
-```
-
-Both messages carry the issue code, the reason and the decision or action needed. That is what makes a stop answerable within minutes.
+The comment carries the issue code, the reason and the decision or action needed. That is what makes a stop answerable within minutes.
 
 ### Merge policy
 
@@ -160,7 +153,7 @@ Decided in [ADR-008](adr/008-auto-merge-for-agent-pull-requests.md). An agent ne
 
 The agent never presses the merge button or calls a merge tool directly, never turns auto-merge off to get around a check, and never asks for a bypass. One exception: if GitHub refuses to turn on auto-merge because the PR is already mergeable (every required check green, branch up to date), the rule already holds, and the agent squash-merges it once. The work on the issue is done when the PR has merged or a stop has been posted.
 
-**Scope.** MP-1 applies to pull requests an agent opens. The owner merges their own PRs as they choose. Until the agent has its own GitHub identity (CAP-42), both share the owner's account, so an "agent PR" is one the agent opened in its run, not something GitHub can tell apart.
+**Scope.** MP-1 applies to pull requests an agent opens. The owner merges their own PRs as they choose. PRs opened by the [Ship run](#ship-run) are authored by the agent's account, `tghcastro-bot`. PRs from cloud sessions are still authored by the owner's account, so there an "agent PR" is one the agent opened in its run, not something GitHub can tell apart.
 
 ### Release policy
 
@@ -176,6 +169,12 @@ Decided in [ADR-007](adr/007-release-policy.md). Releases are batched: one is cu
 The agent then runs `scripts/release.sh`, watches the tag's `CI/CD` run until the `release` job ends, and reports the version and the GitHub Release link. It does not deploy: changing `PRD_IMAGE_TAG` on the production host is the owner's step.
 
 **Stop with SC-8** if condition 1 fails. **Stop with SC-2** (the owner chooses) if condition 2 or 3 fails: a major version, leaving `0.x`, or a release with only `chore`, `docs`, `test` or `refactor` commits; the owner's reply with a version is the go-ahead to run `scripts/release.sh <version>`. If condition 4 fails, the agent creates no tag and stops with SC-2, naming the red run. If the tag's pipeline fails, it stops with SC-2 as well: it never moves or deletes a pushed tag, and a fix ships as the next patch release.
+
+### Ship run
+
+Decided in [ADR-010](adr/010-run-the-ship-agent-in-github-actions.md). The [`ship`](../.claude/skills/ship/SKILL.md) skill takes one issue with a confirmed PRD through plan, checks, build, verification, pull request and auto-merge, and cuts a release when the owner asked for one. It applies AP-1, the stop conditions, MP-1 and RP-1 above, posts a run summary on the Linear issue at the end, and resumes from the branch, the files, the open pull request and the owner's Linear reply after a stop.
+
+It runs in GitHub Actions ([`ship.yml`](../.github/workflows/ship.yml)) as `tghcastro-bot`, started by the owner from the Actions tab with the issue code; each run has its own clock and fix-attempt counts. Who does what, the setup and how to resume: [operations/ship.md](operations/ship.md).
 
 ### 4. Build, review, ship
 
@@ -220,9 +219,9 @@ What keeps agents consistent is a small set of files, not a long prompt:
 
 - [`AGENTS.md`](../AGENTS.md): entry point with project rules, work tracking, and where to look next.
 - [`docs/tech/AGENTS.md`](tech/AGENTS.md): an index that tells agents which technical definition to read for which task (an API endpoint, a web feature, a PR...).
-- [`.claude/skills/`](../.claude/skills/): reusable skills for PRDs, specs, ADRs, RFCs and auditing the harness itself (`harness-eval`).
+- [`.claude/skills/`](../.claude/skills/): reusable skills for PRDs, specs, ADRs, RFCs, auditing the harness itself (`harness-eval`), reviewing pull requests (`pr-review`) and orchestrating a feature end to end (`ship`).
 
-All five skills (`tlc-prd`, `tlc-spec-lean`, `create-adr`, `create-rfc`, `harness-eval`) are used as published by [Tech Leads Club](https://github.com/tech-leads-club), under the CC-BY-4.0 license. The only change is a small, documented fork of `tlc-spec-lean` for the [approval policy](#approval-policy); the work here is in how they are combined into a workflow.
+The five skills `tlc-prd`, `tlc-spec-lean`, `create-adr`, `create-rfc` and `harness-eval` are used as published by [Tech Leads Club](https://github.com/tech-leads-club), under the CC-BY-4.0 license. The only change is a small, documented fork of `tlc-spec-lean` for the [approval policy](#approval-policy); the work here is in how they are combined into a workflow.
 
 ## What I Learned
 
