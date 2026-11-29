@@ -33,13 +33,14 @@ Pull requests opened by `dependabot[bot]` skip the commit and title checks, beca
 Defined in [.github/workflows/code-review.yml](../../../.github/workflows/code-review.yml). One job, `code-review`, runs on every pull request to `main` (opened, synchronize, reopened, ready_for_review, labeled, unlabeled). It runs the [`pr-review`](../../../.claude/skills/pr-review/SKILL.md) skill with `anthropics/claude-code-action` (model `sonnet`, at most 30 turns, tools limited to reading the repository, `gh pr diff/view`, read-only git and inline comments). The skill returns its findings as JSON (`--json-schema`); [scripts/code_review_report.py](../../../scripts/code_review_report.py) writes the one summary comment from it and decides the result. How the owner uses it: [operations/code-review.md](../../operations/code-review.md). Decision: [ADR-006](../../adr/006-human-approval-and-review-gates.md).
 
 - **Fails** when a blocking finding is open, unless the PR has the `review-override` label. A new push removes that label.
-- **Fails closed:** a review that crashes, times out or returns no result waits for a human, the same as a disabled review.
+- **Fails closed:** a review that crashes, times out or returns no result waits for a human, the same as a disabled review. The summary comment then shows the reviewer's reason, read from the action's execution file (`claude-execution-output.json`), shortened to one line with token-like strings redacted.
 - **Re-reviews:** when the last reviewed commit is still in the branch, the next run re-checks the open findings and reviews only the new commits. A previous open blocking finding missing from the new result is carried over as open.
 - **Label changes** re-judge the last result without a new review, in their own concurrency group, so they never cancel a running review.
 - **Dependabot** pull requests pass without a review.
 - **Outcome labels:** each run leaves exactly one of `ai-review: clean`, `ai-review: fixed` or `ai-review: overridden` on a passing PR, and none on a failing one, from the review history kept in the summary comment. They are for reporting only and are never set by hand ([operations/code-review.md](../../operations/code-review.md#labels)).
 - **Switch:** the repository variable `AUTO_REVIEW`. Unset or `on` runs the review; `off` skips it and the check fails with "waiting for human review" until the owner adds `review-override`.
 - The action restores `.claude/` from the base branch, so a PR cannot change the reviewer that judges it. The output schema is also read from the base commit.
+- The Claude GitHub App runs only a workflow file identical to the one on `main`. A PR that changes `code-review.yml` gets no AI review: the check reports "did not finish" and waits for the owner's `review-override`.
 
 ## Human Approval
 

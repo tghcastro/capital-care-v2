@@ -156,7 +156,8 @@ jobs:
           python3 scripts/code_review_report.py report --mode "$MODE" --labels "$LABELS" --event "$EVENT_ACTION" \
             --head-sha "$HEAD_SHA" --output-file "$RUNNER_TEMP/result.json" \
             --previous-file "$RUNNER_TEMP/previous.json" --body-out "$RUNNER_TEMP/body.md" \
-            --label-out "$RUNNER_TEMP/label.txt"
+            --label-out "$RUNNER_TEMP/label.txt" \
+            --execution-file "$RUNNER_TEMP/claude-execution-output.json"
           code=$?
           set -e
           if [ "$MODE" != "dependabot" ]; then
