@@ -185,6 +185,55 @@ class TestOutcomeLabels(Base):
             self.assertIn("Reviews run: 1. Blocking findings raised so far: 1.", f.read())
 
 
+class TestFailureReason(Base):
+    def run_failed(self, execution):
+        exec_path = self.path("exec.json", execution)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = crr.main(["report", "--mode", "review", "--head-sha", "abc", "--body-out", self.path("body.md"),
+                             "--output-file", self.path("out.json", ""), "--execution-file", exec_path])
+        with open(self.path("body.md"), encoding="utf-8") as f:
+            return code, f.read()
+
+    def test_reason_from_json_array(self):
+        execution = [{"type": "system", "subtype": "init"},
+                     {"type": "result", "subtype": "success", "is_error": True, "result": "Invalid bearer token"}]
+        code, body = self.run_failed(execution)
+        self.assertEqual(code, 1)
+        self.assertIn("Reason reported by the reviewer: `Invalid bearer token`", body)
+
+    def test_reason_from_json_lines(self):
+        lines = "\n".join(json.dumps(m) for m in [{"type": "system"}, {"type": "result", "result": "Usage limit reached"}])
+        self.assertIn("Usage limit reached", self.run_failed(lines)[1])
+
+    def test_token_like_text_is_redacted(self):
+        execution = [{"type": "result", "result": "bad token sk-ant-oat01-SECRETSECRETSECRET"}]
+        body = self.run_failed(execution)[1]
+        self.assertNotIn("SECRETSECRET", body)
+        self.assertIn("sk-ant-oat0***", body)
+
+    def test_long_reason_is_shortened_to_one_line(self):
+        execution = [{"type": "result", "result": "line one\n" + "x" * 1000}]
+        reason = crr.failure_reason(self.path("exec.json", execution))
+        self.assertLessEqual(len(reason), crr.REASON_MAX)
+        self.assertNotIn("\n", reason)
+
+    def test_no_execution_file_still_fails_without_reason(self):
+        code, body = self.report("review", "")
+        self.assertEqual(code, 1)
+        self.assertNotIn("Reason reported", body)
+
+    def test_reason_not_shown_for_a_real_review(self):
+        execution = [{"type": "result", "result": "Review done"}]
+        exec_path = self.path("exec.json", execution)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            crr.main(["report", "--mode", "review", "--head-sha", "abc", "--body-out", self.path("body.md"),
+                      "--output-file", self.path("out.json", result()), "--execution-file", exec_path])
+        with open(self.path("body.md"), encoding="utf-8") as f:
+            self.assertNotIn("Reason reported", f.read())
+
+
 class TestState(Base):
     def test_round_trip(self):
         _, body = self.report("review", result(BLOCKING))
