@@ -4,7 +4,8 @@ How pull requests are reviewed before they merge: what the two checks do, what e
 how to read and clear the checks, and how to turn the automated review off and on. Written for the
 owner.
 
-Decision: [ADR-006](../adr/006-human-approval-and-review-gates.md). Pipeline details:
+Decisions: [ADR-006](../adr/006-human-approval-and-review-gates.md) and
+[ADR-009](../adr/009-agent-github-identity-and-owner-only-approval-labels.md). Pipeline details:
 [ci-cd.md](../tech/definitions/ci-cd.md#code-review).
 
 ## How it works
@@ -58,7 +59,7 @@ flowchart TD
 
 - **Rules:** anything under `docs/tech/`, `docs/adr/`, `docs/workflow.md`, or any `AGENTS.md`.
 - **Guardrails:** `.github/workflows/`, `.github/dependabot.yml`, `.github/spec-gates-exempt.txt`,
-  `.github/human-approval.json`, the gate scripts in `scripts/`, everything under `.claude/`
+  `.github/human-approval.json`, `.github/CODEOWNERS`, the gate scripts in `scripts/`, everything under `.claude/`
   (permissions, hooks, skills), `.githooks/`.
 - **Runtime and supply chain:** `.nvmrc`, `.npmrc`, `.pnpmfile.cjs`; a **new library** in any
   `package.json` (production or development; version bumps do not count); a changed
@@ -93,8 +94,13 @@ Rules for all five:
 - **Outcome labels** never change a result. They record how the PR got through review, for
   reporting. Only the `code-review` workflow sets them: a passing PR has exactly one, a failing PR
   has none, and Dependabot PRs get none. Nobody adds them by hand.
-- Agent PRs run under your GitHub account, so GitHub cannot tell who added a label. The gate labels
-  are enforced by policy until the agent has its own identity (CAP-42).
+- **A gate label counts only when you added it.** Both checks read who added it last from GitHub
+  and ignore it when that account is not in `approvers` in
+  [`.github/human-approval.json`](../../.github/human-approval.json) (only `tghcastro`). A label
+  added by the agent's account, `tghcastro-bot`, does nothing; the check's summary says it was
+  ignored. PRs from cloud sessions are opened under your own account, so there GitHub cannot tell
+  you apart from the agent and the rule is still enforced by policy
+  ([ADR-009](../adr/009-agent-github-identity-and-owner-only-approval-labels.md)).
 
 Descriptions to use when creating the labels on GitHub (each under 100 characters):
 
@@ -224,8 +230,13 @@ instead.
 2. Review those changes. For a new library: is it maintained, is the license fine, is it needed,
    is it in the right section? For a base image: is the tag pinned and trusted? For a rule change:
    do you agree with the new rule?
-3. Add `owner-approved`. A new push removes it, so approve after the last push. If auto-merge is
-   on, the PR merges right away once every check is green.
+3. Add `owner-approved` yourself, signed in as `tghcastro`. A new push removes it, so approve after
+   the last push. If auto-merge is on, the PR merges right away once every check is green.
+
+On a PR opened by `tghcastro-bot`, GitHub also requests your review, because
+[`.github/CODEOWNERS`](../../.github/CODEOWNERS) lists you for the protected paths. A review alone
+does not clear `human-approval`: the label does. Content rules (new library, base image, ...) are not
+in CODEOWNERS, so for those the failed check is the only signal.
 
 ## Reporting
 
@@ -299,6 +310,11 @@ One-time steps, done by the owner:
 5. **Auto-merge:** turn on **Allow auto-merge** (Settings → General → Pull Requests). Without it,
    agents cannot turn on auto-merge and stop with SC-7
    ([git.md](../tech/definitions/git.md#auto-merge)).
+6. **Agent account:** the machine user `tghcastro-bot` is a collaborator with the **Write** role,
+   never Maintain or Admin. Local agent sessions sign in as it
+   ([git.md](../tech/definitions/git.md#agent-identity)). Do not add it to `approvers` or
+   `CODEOWNERS`, and do not turn on **Require review from Code Owners** in the `main` ruleset: PRs
+   opened under your account (every cloud session) could then never merge.
 
 ## Troubleshooting
 
@@ -307,6 +323,8 @@ One-time steps, done by the owner:
 | "Automated review did not finish (no result): waiting for human review"   | State **Failed**: the review crashed, timed out, or hit the usage limit, or the token is missing, wrong or expired. The comment shows the reviewer's reason when there is one (for example an authentication or usage-limit message). | Act on the reason: fix the token secret and re-run the job, or wait for the usage limit. Or review by hand and add `review-override`. |
 | "No automated review has run on this pull request yet"                    | A label changed before the first review finished.                                                                                                                                                                                     | Wait for the review run, or push.                                                                                                     |
 | `human-approval` fails again after you approved                           | A new push removed `owner-approved`.                                                                                                                                                                                                  | Review the new commits and add the label again.                                                                                       |
+| "Approval labels ignored: ... is not an approver" in a check summary      | The label was added by an account not in `approvers`, for example `tghcastro-bot`.                                                                                                                                                    | Review the PR, then remove the label and add it again yourself.                                                                       |
+| "Approval labels ignored: no record of who added it"                      | GitHub's event list was not available yet, or could not be read.                                                                                                                                                                      | Re-run the failed job. If it persists, remove and add the label again.                                                                |
 | An `ai-review:` label disappeared                                         | The check is failing again (a new push raised a blocking finding, or the review failed).                                                                                                                                              | Read the summary comment. The label comes back when the check passes.                                                                 |
 | A PR has no `ai-review:` label                                            | The check is failing, the PR is from Dependabot, or it was opened before this flow existed.                                                                                                                                           | Expected in those cases.                                                                                                              |
 | "did not finish" on a PR that changes `.github/workflows/code-review.yml` | The Claude GitHub App runs only a workflow file identical to the one on `main`, so a PR that changes it is never reviewed by AI.                                                                                                      | Expected. Such a PR also needs `owner-approved`: review it yourself and add `review-override`. The new workflow applies after merge.  |

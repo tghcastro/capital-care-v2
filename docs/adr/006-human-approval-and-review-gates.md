@@ -1,7 +1,7 @@
 # ADR-006: Human Approval and Review Gates
 
 - **Date**: 2026-11-27
-- **Status**: Proposed (the owner confirms it by merging the pull request for [CAP-35](https://linear.app/tghcastro/issue/CAP-35/automated-code-review-on-pull-requests))
+- **Status**: Proposed (the owner confirms it by merging the pull request for [CAP-35](https://linear.app/tghcastro/issue/CAP-35/automated-code-review-on-pull-requests)). The label policy is superseded by [ADR-009](009-agent-github-identity-and-owner-only-approval-labels.md): a gate label counts only when an approver added it.
 - **Deciders**: tghcastro (owner), with the Claude Code agent that wrote the proposal
 - **Tags**: workflow, agents, ci
 

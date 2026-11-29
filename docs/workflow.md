@@ -95,7 +95,7 @@ Decided in [ADR-005](adr/005-agent-stop-and-notify-policy.md). An agent that wor
 | SC-8 | Action beyond authority | The next step is a release that [RP-1](#release-policy) does not allow, a deploy, a production data change, or changing a check only to make it pass. |
 | SC-9 | Waiting for a human gate | `human-approval` fails because the PR makes a protected change, or `code-review` fails because the automated review is off or did not finish. See [operations/code-review.md](operations/code-review.md). |
 
-SC-1 to SC-3 are the AP-1 failures, named so the notification can cite them. A stop caused by SC-4 never ends with the agent weakening, skipping or deleting the red test. A stop caused by SC-9 never ends with the agent adding `owner-approved` or `review-override`: only the owner adds them ([ADR-006](adr/006-human-approval-and-review-gates.md)). A blocking finding from `code-review` is not SC-9: the agent fixes it like a red check (SC-4 limits apply), and stops with SC-2 if it believes the finding is wrong.
+SC-1 to SC-3 are the AP-1 failures, named so the notification can cite them. A stop caused by SC-4 never ends with the agent weakening, skipping or deleting the red test. A stop caused by SC-9 never ends with the agent adding `owner-approved` or `review-override`: only the owner adds them ([ADR-006](adr/006-human-approval-and-review-gates.md)), and a label added by the agent's own account does not count ([ADR-009](adr/009-agent-github-identity-and-owner-only-approval-labels.md)). A blocking finding from `code-review` is not SC-9: the agent fixes it like a red check (SC-4 limits apply), and stops with SC-2 if it believes the finding is wrong.
 
 **Limits.** A limit is a number the run checks; reaching it is a stop, not a warning.
 
