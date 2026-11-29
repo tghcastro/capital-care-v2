@@ -13,5 +13,6 @@ Smaller decisions are logged in [`.specs/STATE.md`](../../.specs/STATE.md) as th
 | [005](005-agent-stop-and-notify-policy.md) | Agent stop and notify policy | Proposed | 2026-11-27 |
 | [006](006-human-approval-and-review-gates.md) | Human approval and review gates | Proposed | 2026-11-27 |
 | [007](007-release-policy.md) | Release policy | Proposed | 2026-11-29 |
+| [008](008-auto-merge-for-agent-pull-requests.md) | Auto-merge for agent pull requests | Proposed | 2026-11-29 |
 
 New ADRs: use the `create-adr` skill, MADR format, file name `NNN-kebab-case-title.md`.
