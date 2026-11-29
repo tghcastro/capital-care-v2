@@ -40,6 +40,7 @@ Defined in [.github/workflows/code-review.yml](../../../.github/workflows/code-r
 - **Outcome labels:** each run leaves exactly one of `ai-review: clean`, `ai-review: fixed` or `ai-review: overridden` on a passing PR, and none on a failing one, from the review history kept in the summary comment. They are for reporting only and are never set by hand ([operations/code-review.md](../../operations/code-review.md#labels)).
 - **Switch:** the repository variable `AUTO_REVIEW`. Unset or `on` runs the review; `off` skips it and the check fails with "waiting for human review" until the owner adds `review-override`.
 - The action restores `.claude/` from the base branch, so a PR cannot change the reviewer that judges it. The output schema is also read from the base commit.
+- The Claude GitHub App runs only a workflow file identical to the one on `main`. A PR that changes `code-review.yml` gets no AI review: the check reports "did not finish" and waits for the owner's `review-override`.
 
 ## Human Approval
 
