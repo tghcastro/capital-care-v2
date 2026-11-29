@@ -5,7 +5,7 @@ Run node: `pnpm exec vitest run --project node apps/api/test/error-handling.comp
 Run web: `pnpm exec vitest run --project web src/lib/__test__/api-error.test.ts src/routes/__test__/errorReference.test.tsx --reporter=verbose 2>&1`
 Plan: `.specs/features/do-not-expose-internal-error-details/plan.md`
 
-15 checks in 5 slices · 0 one-way doors · 0 open
+18 checks in 5 slices (C16-C18 appended after verification) · 0 one-way doors · 0 open
 
 The API tests run the whole app from `createApp()` on a disposable database, with a fake logger that
 keeps every record. A real unexpected failure comes from the database: the connection is closed, or
@@ -74,11 +74,24 @@ Proof: run web | ✓ Transactions page error reference > EH14 a failed load show
 **C15** - The Bruno collection sends malformed JSON to `POST /categories` and asserts `400` with `detail` `The request body is not valid JSON` (AC 15); CI's `build` job runs it against the image
 Proof: `grep -q 'res.body.detail: eq The request body is not valid JSON' 'tools/bruno/capital-care/Categories/Errors/19 Create with malformed JSON.bru'`
 
+### Appended after verification
+
+**C16** - The Bruno request of C15 is a `post` to `{{baseUrl}}/categories` with `Content-Type: application/json`, the text body `{"name":`, and asserts `res.status: eq 400` (AC 15; Verifier finding 1)
+Proof: `f='tools/bruno/capital-care/Categories/Errors/19 Create with malformed JSON.bru'; grep -qx 'post {' "$f" && grep -qx '  url: {{baseUrl}}/categories' "$f" && grep -qx '  Content-Type: application/json' "$f" && grep -qx '  {"name":' "$f" && grep -qx '  res.status: eq 400' "$f"`
+
+**C17** - The logged message keeps the whole SQL text of a failed query, even over 2000 characters, and the cause chain is logged 5 levels below the error, so a cause that loops back on itself ends (AC 2, AC 5; Verifier finding 2)
+Proof: run node | ✓ API error handling > EH17 a failed query longer than 2000 characters logs its whole SQL text
+Proof: run node | ✓ API error handling > EH17 the cause chain is logged five levels deep and a looping cause ends
+
+**C18** - A thrown value that is not an `Error` answers the generic `500` with a reference, and its record holds `err` `{ type: <typeof>, message: "non-Error value thrown", stack: [] }` and none of the value's content (AC 1, AC 2; Verifier finding 2)
+Proof: run node | ✓ API error handling > EH18 a thrown non-Error value answers the generic 500 and logs only its kind
+
 ## Coverage
 
 | Set (size) | Member -> proof | Unproven |
 | --- | --- | --- |
-| error classes reaching the final handler (4) | unexpected (DB closed, `KaboomError`, `DrizzleQueryError`) C1 C2 C5 · `DomainError` C8 · body-parser parse/too large C9 C10 · other body-parser 4xx C11 | - |
+| error classes reaching the final handler (5) | unexpected (DB closed, `KaboomError`, `DrizzleQueryError`) C1 C2 C5 · non-Error value C18 · `DomainError` C8 · body-parser parse/too large C9 C10 · other body-parser 4xx C11 | - |
+| Bruno request parts (5) | method C16 · URL C16 · content type C16 · body C16 · status and detail C15 C16 | - |
 | any route, unexpected failure statuses (1) | 500 C1 | - |
 | any route with a JSON body statuses (2) | 400 C9 · 413 C10 | - |
 | 500 body members (6) | `type` C1 · `title` C1 · `status` C1 · `detail` C1 · `instance` C1 · `reference` C1 | - |
@@ -106,6 +119,6 @@ Proof: `grep -q 'res.body.detail: eq The request body is not valid JSON' 'tools/
 ## Handoff
 
 - **Settled mid-build:** none
-- **Dispatched:** none
-- **Boundary:** none yet
-- **Abandoned:** none
+- **Dispatched:** Verifier at `7d6343f` - returned (FAIL: 2 findings, no behaviour bug)
+- **Boundary:** C1-C15 closed at `7d6343f`; C16-C18 appended for the Verifier's findings; the 2000-character message cut removed (it could drop SQL text AC 5 keeps)
+- **Abandoned:** proving C5 through the real database: the repo's sync better-sqlite3 path throws `SqliteError` without parameters (only drizzle's async path wraps errors in `DrizzleQueryError` with `params:`), so C5 throws an error of that shape from a route; C6 keeps the real database failure (a trigger that aborts the revision insert)

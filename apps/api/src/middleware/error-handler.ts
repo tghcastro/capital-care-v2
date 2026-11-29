@@ -27,14 +27,13 @@ interface LoggedError {
   cause?: LoggedError;
 }
 
+/** Causes logged below the error itself; also ends a cause chain that loops back on itself. */
 const MAX_CAUSE_DEPTH = 5;
-const MAX_MESSAGE_LENGTH = 2000;
 
 /** Drizzle's `DrizzleQueryError` appends `\nparams: <values>` to its message: keep the SQL only. */
 function sanitizeMessage(message: string): string {
   const paramsAt = message.search(/\r?\nparams:/);
-  const kept = paramsAt === -1 ? message : message.slice(0, paramsAt);
-  return kept.length > MAX_MESSAGE_LENGTH ? `${kept.slice(0, MAX_MESSAGE_LENGTH)}…` : kept;
+  return paramsAt === -1 ? message : message.slice(0, paramsAt);
 }
 
 /** Only the frames: the first lines of `stack` repeat the message, parameters included. */
@@ -47,6 +46,7 @@ function stackFrames(stack: unknown): string[] {
 }
 
 function describeError(value: unknown, depth = 0): LoggedError {
+  // A thrown string or object may hold anything: log only its kind, never its content.
   if (!(value instanceof Error)) {
     return { type: typeof value, message: 'non-Error value thrown', stack: [] };
   }

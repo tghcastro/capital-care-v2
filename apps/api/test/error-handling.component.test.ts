@@ -83,6 +83,24 @@ async function startThrowingApp(): Promise<string> {
     error.name = 'DrizzleQueryError';
     throw error;
   });
+  app.get('/long-query', () => {
+    const columns = Array.from({ length: 400 }, (_, i) => `"column_${i}"`).join(', ');
+    throw new Error(`Failed query: select ${columns} from "transaction_revision"\nparams: 12345`);
+  });
+  app.get('/deep-cause', () => {
+    let error = new Error('level 8');
+    for (let level = 7; level >= 0; level -= 1)
+      error = new Error(`level ${level}`, { cause: error });
+    throw error;
+  });
+  app.get('/looping-cause', () => {
+    const error = new Error('loops');
+    error.cause = error;
+    throw error;
+  });
+  app.get('/thrown-string', () => {
+    throw 'secret-string-value 987.65';
+  });
   app.get('/domain', () => {
     throw new TeapotError('Category not found here');
   });
@@ -312,6 +330,58 @@ describe('API error handling', () => {
       expect(body).not.toHaveProperty('reference');
     }
     expect(errorRecords()).toHaveLength(0);
+  });
+
+  it('EH17 a failed query longer than 2000 characters logs its whole SQL text', async () => {
+    const base = await startThrowingApp();
+
+    await send(base, 'GET', '/long-query');
+
+    const err = onlyErrorRecord().err as Record<string, unknown>;
+    expect((err.message as string).length).toBeGreaterThan(2000);
+    expect(err.message).toMatch(
+      /^Failed query: select "column_0", .* "column_399" from "transaction_revision"$/
+    );
+    expect(JSON.stringify(err)).not.toContain('12345');
+  });
+
+  it('EH17 the cause chain is logged five levels deep and a looping cause ends', async () => {
+    const base = await startThrowingApp();
+
+    const deep = await send(base, 'GET', '/deep-cause');
+    const looping = await send(base, 'GET', '/looping-cause');
+
+    expect(deep.status).toBe(500);
+    expect(looping.status).toBe(500);
+    const [deepRecord, loopingRecord] = errorRecords().map((entry) => entry.record);
+    const messages: string[] = [];
+    let node = deepRecord?.err as Record<string, unknown> | undefined;
+    while (node) {
+      messages.push(node.message as string);
+      node = node.cause as Record<string, unknown> | undefined;
+    }
+    expect(messages).toEqual(['level 0', 'level 1', 'level 2', 'level 3', 'level 4', 'level 5']);
+    let depth = 0;
+    node = loopingRecord?.err as Record<string, unknown> | undefined;
+    while (node) {
+      expect(node.message).toBe('loops');
+      depth += 1;
+      node = node.cause as Record<string, unknown> | undefined;
+    }
+    expect(depth).toBe(6);
+  });
+
+  it('EH18 a thrown non-Error value answers the generic 500 and logs only its kind', async () => {
+    const base = await startThrowingApp();
+
+    const response = await send(base, 'GET', '/thrown-string');
+
+    expectGeneric500(response, '/thrown-string');
+    expect(response.text).not.toContain('secret-string-value');
+    const record = onlyErrorRecord();
+    expect(record.reference).toBe(response.body?.reference);
+    expect(record.err).toEqual({ type: 'string', message: 'non-Error value thrown', stack: [] });
+    expect(JSON.stringify(record)).not.toMatch(/secret-string-value|987\.65/);
   });
 
   it('EH8 a DomainError reaching the final handler answers its status, class name and message', async () => {
