@@ -73,7 +73,7 @@ Decided in [ADR-004](adr/004-plan-auto-approval-policy.md). The agent approves a
 
 **Record.** An auto-approval is written in `plan.md` as `**Approved**: <date> - policy: AP-1 - <which conditions were checked>`, never as the owner's words. The owner's own approval keeps `user: "<their words>"`.
 
-**What the PRD approval authorizes.** Local edits and commits, pushing the feature branch, opening the pull request, and merging it once every required check and the independent verifier pass. The required checks include `code-review` and `human-approval`, so a PR with a protected change, or opened while the automated review is off, merges only after the owner's label ([operations/code-review.md](operations/code-review.md)). It never authorizes a release, a deploy or a production data change: those need an explicit go-ahead for that action.
+**What the PRD approval authorizes.** Local edits and commits, pushing the feature branch, opening the pull request, and merging it once every required check and the independent verifier pass. The required checks include `code-review` and `human-approval`, so a PR with a protected change, or opened while the automated review is off, merges only after the owner's label ([operations/code-review.md](operations/code-review.md)). It never authorizes a release, a deploy or a production data change: those need an explicit go-ahead for that action. A release the owner asks for is cut under [RP-1](#release-policy).
 
 The skill change is a documented fork, see [`FORK.md`](../.claude/skills/tlc-spec-lean/FORK.md).
 
@@ -92,7 +92,7 @@ Decided in [ADR-005](adr/005-agent-stop-and-notify-policy.md). An agent that wor
 | SC-5 | Time limit | Wall time since the run started reaches `wall_time`. |
 | SC-6 | Cost limit | Cost of the run reaches `cost_usd`. |
 | SC-7 | Blocked by access | A permission, credential, tool or network host is missing or denied, and the agent cannot continue without it. |
-| SC-8 | Action beyond authority | The next step is a release, a deploy, a production data change, or changing a check only to make it pass. |
+| SC-8 | Action beyond authority | The next step is a release that [RP-1](#release-policy) does not allow, a deploy, a production data change, or changing a check only to make it pass. |
 | SC-9 | Waiting for a human gate | `human-approval` fails because the PR makes a protected change, or `code-review` fails because the automated review is off or did not finish. See [operations/code-review.md](operations/code-review.md). |
 
 SC-1 to SC-3 are the AP-1 failures, named so the notification can cite them. A stop caused by SC-4 never ends with the agent weakening, skipping or deleting the red test. A stop caused by SC-9 never ends with the agent adding `owner-approved` or `review-override`: only the owner adds them ([ADR-006](adr/006-human-approval-and-review-gates.md)). A blocking finding from `code-review` is not SC-9: the agent fixes it like a red check (SC-4 limits apply), and stops with SC-2 if it believes the finding is wrong.
@@ -136,6 +136,21 @@ Limits: fix attempts <used>/<max>, wall time <used>/<max>, cost <used>/<max or "
 ```
 
 Both messages carry the issue code, the reason and the decision or action needed. That is what makes a stop answerable within minutes.
+
+### Release policy
+
+Decided in [ADR-007](adr/007-release-policy.md). Releases are batched: one is cut when the owner asks for it. How the version, the notes and the pipeline work is in [ci-cd.md](tech/definitions/ci-cd.md#releases).
+
+**RP-1: cut a release without further input** when all of these hold:
+
+1. The owner asked for a release in the session, in Linear or in the issue being worked on. A release nobody asked for is SC-8.
+2. The owner named no version, or named the one the script derives.
+3. `scripts/release.sh --dry-run` derives a patch or minor version: no breaking change since the last release tag, and at least one `feat` or `fix`.
+4. The `CI/CD` run for the `main` commit being tagged finished green.
+
+The agent then runs `scripts/release.sh`, watches the tag's `CI/CD` run until the `release` job ends, and reports the version and the GitHub Release link. It does not deploy: changing `PRD_IMAGE_TAG` on the production host is the owner's step.
+
+**Stop with SC-8** if condition 1 fails. **Stop with SC-2** (the owner chooses) if condition 2 or 3 fails: a major version, leaving `0.x`, or a release with only `chore`, `docs`, `test` or `refactor` commits; the owner's reply with a version is the go-ahead to run `scripts/release.sh <version>`. If condition 4 fails, the agent creates no tag and stops with SC-2, naming the red run. If the tag's pipeline fails, it stops with SC-2 as well: it never moves or deletes a pushed tag, and a fix ships as the next patch release.
 
 ### 4. Build, review, ship
 

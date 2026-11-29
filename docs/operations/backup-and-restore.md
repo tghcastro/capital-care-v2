@@ -96,6 +96,22 @@ Restore the pre-restore backup the restore printed:
 scripts/db-restore.sh capital-care-20261127T213000000Z-pre-restore.db
 ```
 
+## Backup before migrations
+
+Each time `capital-care-prd` starts, the migration step runs before the server. When the image
+ships a migration the database has not applied yet (a new release, or a restored older backup),
+it first backs the database up, with the same online backup, as
+`capital-care-<timestamp>-pre-migrate.db`, and prints
+`Backup before migrations created: <name>`. It counts toward `BACKUP_KEEP` like any other backup
+and is restored the same way. There is no backup when the database is up to date or does not
+exist yet.
+
+If that backup fails (for example, the backups folder is missing or not writable by UID 1000),
+it prints `Backup before migrations failed: <reason>. No migration was applied.`, the container
+exits and the app does not start. Fix the folder (see [Setup](#setup-once)) and start it again.
+If a migration fails after the backup, the message names the backup that holds the data from
+before the step.
+
 ## Copy backups elsewhere
 
 Backups stay on the same machine as the data, so a lost disk loses both. Copy the backups folder
@@ -110,4 +126,4 @@ cp backups/capital-care-*.db /path/to/another/disk/
 - Backups are not encrypted. Anyone who can read the backups folder can read all the financial
   records. Keep the folder readable only by its owner, and encrypt any copy that leaves the
   machine.
-- Backups are manual. There is no schedule.
+- Backups are manual, apart from the backup before migrations. There is no schedule.

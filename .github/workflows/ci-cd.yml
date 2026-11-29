@@ -1,7 +1,9 @@
-# CI/CD pipeline: test, security scan, build, and publish to GHCR.
+# CI/CD pipeline: test, security scan, build, publish to GHCR, and release.
 #
-# test -> security -> build (smoke test + Bruno API tests) -> publish
+# test -> security -> build (smoke test + Bruno API tests) -> publish -> release
 # publish runs only for pushes to main and version tags, never for pull requests.
+# release runs only for version tags: it smoke-checks the published image and creates the
+# GitHub Release (policy: docs/tech/definitions/ci-cd.md#releases).
 #
 # Every third-party action is pinned to a full commit SHA; the version is kept
 # in the trailing comment. Dependabot keeps the pins up to date.
@@ -257,3 +259,67 @@ jobs:
           subject-name: ${{ env.IMAGE_NAME }}
           subject-digest: ${{ steps.push.outputs.digest }}
           push-to-registry: true
+
+  # Release tags only (CAP-37): smoke-check the image as published, then create the GitHub
+  # Release with notes made from the commits since the previous release tag.
+  release:
+    name: release
+    needs: publish
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      packages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # Pulls the version tag from the registry, not the local build, so it checks what users get.
+      - name: Smoke check the published image
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          image="$IMAGE_NAME:${TAG#v}"
+          docker pull "$image"
+          docker run -d --name published -p 3000:3000 "$image"
+          body=""
+          for i in $(seq 1 30); do
+            body=$(curl -fsS http://127.0.0.1:3000/health || true)
+            [ "$body" = '{"status":"ok"}' ] && break
+            sleep 1
+          done
+          if [ "$body" != '{"status":"ok"}' ]; then
+            echo "::error::$image did not return {\"status\":\"ok\"} on /health within 30 seconds"
+            exit 1
+          fi
+          root=$(curl -sS -o /dev/null -w '%{http_code} %{content_type}' http://127.0.0.1:3000/)
+          case "$root" in
+            "200 text/html"*) echo "Published image $image passed the smoke check" ;;
+            *)
+              echo "::error::GET / on $image returned '$root', expected 200 with text/html"
+              exit 1
+              ;;
+          esac
+      - name: Published image logs and cleanup
+        if: always()
+        run: |
+          docker logs published || true
+          docker rm -f published || true
+      - name: Release notes
+        env:
+          TAG: ${{ github.ref_name }}
+        run: python3 scripts/release_notes.py notes --tag "$TAG" | tee "$RUNNER_TEMP/release-notes.md"
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" --notes-file "$RUNNER_TEMP/release-notes.md"

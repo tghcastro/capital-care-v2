@@ -82,7 +82,7 @@ migrations before the server starts, and both serve the web UI at the root URL.
 | Profile | Service | Host port | Database | Command |
 |---------|---------|-----------|----------|---------|
 | `dev` (local work, builds the image from source) | `capital-care-dev` | `3000` | In memory (`tmpfs`). Discarded when the container stops or restarts — every run starts clean. | `docker compose --profile dev up --build` |
-| `prod` (pulls the published image) | `capital-care-prd` | `8000` | Named volume `capital-care-data`. Survives restarts. | `docker compose --profile prod up -d` |
+| `prod` (pulls the release set in `PRD_IMAGE_TAG`) | `capital-care-prd` | `8000` | Named volume `capital-care-data`. Survives restarts. | `docker compose --profile prod up -d` |
 
 - The container always listens on port 3000 internally; only the published host port
   differs. Override it with `DEV_PORT` (dev) or `PRD_PORT` (prod) if needed.
@@ -91,6 +91,9 @@ migrations before the server starts, and both serve the web UI at the root URL.
 - Stop DEV with `docker compose --profile dev down`. No data is kept.
 - Stop PRD with `docker compose --profile prod down` (data is kept). Delete PRD data with
   `docker compose --profile prod down -v`. This is irreversible.
+- **PRD** runs a release, never `latest`: set `PRD_IMAGE_TAG` (for example `0.3.0`) in `.env`.
+  To deploy a new release, change it and run `docker compose --profile prod up -d`. Before
+  applying a new migration, the container backs up the database (see below).
 - Back up and restore PRD data with `dist/backup.js` and `scripts/db-restore.sh`: see
   [Backup and restore](docs/operations/backup-and-restore.md).
 
@@ -111,21 +114,19 @@ curl http://localhost:3000/health
 
 ### Releasing
 
-A release is a version tag on a commit that is already on `main`. Use the release script, which checks out the latest `main`, tags it and pushes the tag:
+Releases are batched: one is cut when the owner asks. A release is a version tag on a commit that is already on `main`. The release script checks out the latest `main`, picks the version from the commits since the last release (`feat` → minor, `fix` → patch), prints the release notes, tags and pushes:
 
 ```bash
-scripts/release.sh 0.1.0
+scripts/release.sh --dry-run
 ```
-
-It refuses to run with uncommitted changes, an invalid `MAJOR.MINOR.PATCH` version, or a tag that already exists. The manual equivalent is:
 
 ```bash
-git switch main && git pull
-git tag v0.1.0
-git push origin v0.1.0
+scripts/release.sh
 ```
 
-The pipeline publishes `0.1.0`, `0.1` and `sha-<short-sha>`. It does not move `latest`. A tag whose commit is not on `main` fails before anything is published.
+It refuses uncommitted changes, an existing tag, a release with no `feat` or `fix`, and a breaking change (major version). For those, pass the version yourself, for example `scripts/release.sh 0.3.0`.
+
+The pipeline publishes `0.3.0`, `0.3` and `sha-<short-sha>` (it does not move `latest`), smoke-checks the published image and creates the GitHub Release with notes that list the closed `CAP-n` issues. A tag whose commit is not on `main` fails before anything is published. The full policy, including when an agent may release on its own, is in [ci-cd.md](docs/tech/definitions/ci-cd.md#releases).
 
 ### Database migrations
 
@@ -134,6 +135,10 @@ pnpm build          # compiles TypeScript and copies SQL migrations into dist/
 pnpm db:migrate     # applies pending migrations to DB_PATH (default ./data/capital-care.db)
 pnpm db:generate    # after changing a schema: generates a new SQL migration
 ```
+
+When migrations are pending on an existing database, `db:migrate` first backs it up into
+`BACKUP_DIR` (default `./backups`) and applies nothing if that fails. Create the folder
+(`mkdir -p backups`) before migrating a local database you want to keep.
 
 ---
 

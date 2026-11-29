@@ -35,6 +35,22 @@ export class BackupService {
     return { name, warnings: this.prune() };
   }
 
+  /**
+   * Before the migration step (CAP-37): backs up the database when the app ships a migration the
+   * database has not applied yet. Returns null when there is nothing to protect: no database file,
+   * no applied migration (an empty database), or no pending migration.
+   */
+  async backupBeforeMigrations(): Promise<BackupResult | null> {
+    const { dbPath, backupDir, appNewestMigration } = this.settings;
+    if (!this.files.exists(dbPath)) return null;
+    const applied = this.engine.newestMigration(dbPath);
+    if (applied === null || applied >= appNewestMigration) return null;
+    if (!this.files.exists(backupDir)) throw new BackupError(`the backup folder ${backupDir} does not exist`);
+
+    const name = await this.copyDatabase('pre-migrate');
+    return { name, warnings: this.prune() };
+  }
+
   /** Replaces the database with the backup `name`, saving the current data first. */
   async restore(name: string | undefined): Promise<RestoreResult> {
     const { dbPath, backupDir } = this.settings;
@@ -108,7 +124,7 @@ export class BackupService {
   }
 }
 
-/** Orders by the timestamp in the name; a pre-restore suffix does not change the order. */
+/** Orders by the timestamp in the name; a suffix does not change the order. */
 function byTime(a: string, b: string): number {
   const stamp = (name: string) => name.slice('capital-care-'.length, 'capital-care-'.length + 18);
   return stamp(a).localeCompare(stamp(b));
