@@ -46,7 +46,7 @@ A feature starts as a request. Requests written as prompts are kept in [`.prompt
 
 ### 2. PRD: the *what* and *why*
 
-The [`tlc-prd`](../.claude/skills/tlc-prd/) skill interviews the owner and writes a Product Requirements Document in [`.prd/`](../.prd/): situation, problem, how success is measured, what is in and out of scope, and the user journey. It stops before any technical design. The owner confirms it before work moves on.
+The [`tlc-prd`](../.claude/skills/tlc-prd/) skill interviews the owner and writes a Product Requirements Document in [`.prd/`](../.prd/): situation, problem, how success is measured, what is in and out of scope, and the user journey. It stops before any technical design. The owner confirms it before work moves on. The PRD goes to `main` in its own pull request; the owner's merge of a confirmed PRD is the approval and starts the [Ship run](#ship-run).
 
 ### 3. Plan and checks: the *how*
 
@@ -174,7 +174,7 @@ The agent then runs `scripts/release.sh`, watches the tag's `CI/CD` run until th
 
 Decided in [ADR-010](adr/010-run-the-ship-agent-in-github-actions.md). The [`ship`](../.claude/skills/ship/SKILL.md) skill takes one issue with a confirmed PRD through plan, checks, build, verification, pull request and auto-merge, and cuts a release when the owner asked for one. It applies AP-1, the stop conditions, MP-1 and RP-1 above, posts a run summary on the Linear issue at the end, and resumes from the branch, the files, the open pull request and the owner's Linear reply after a stop.
 
-It runs in GitHub Actions ([`ship.yml`](../.github/workflows/ship.yml)) as `tghcastro-bot`, started by the owner from the Actions tab with the issue code; each run has its own clock and fix-attempt counts. Who does what, the setup and how to resume: [operations/ship.md](operations/ship.md).
+It runs in GitHub Actions ([`ship.yml`](../.github/workflows/ship.yml)) as `tghcastro-bot`. The owner's merge of the confirmed PRD into `main` starts it; a run after a stop is started by the owner from the Actions tab with the issue code; each run has its own clock and fix-attempt counts. Who does what, the setup and how to resume: [operations/ship.md](operations/ship.md).
 
 ### 4. Build, review, ship
 

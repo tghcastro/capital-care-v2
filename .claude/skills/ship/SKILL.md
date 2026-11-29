@@ -68,8 +68,9 @@ There is no Slack post: Linear's Slack integration forwards the issue's comments
 ## Phase 0 - Start or resume
 
 1. Read the issue and **all** its comments. Read the Agent notes (limits, `Release:`, `PRD:`).
-2. **Find the PRD.** The `.prd/*.md` file on `main` named by a `PRD: .prd/<slug>.md` line in the
-   Agent notes, else the single `.prd/*.md` that mentions `CAP-n`. None, or more than one: SC-2.
+2. **Find the PRD.** The `.prd/*.md` file on `main` named by the prompt's `PRD: .prd/<slug>.md`
+   line (set when a PRD merge started the run), else by a `PRD:` line in the Agent notes, else the
+   single `.prd/*.md` that mentions `CAP-n`. None, or more than one: SC-2.
 3. **The PRD must be approved.** Its header line `> Status:` starts with `confirmed by` or
    `Approved by`. Anything else (draft, declined, parked): SC-2, asking the owner to confirm the
    PRD. Never confirm it yourself.

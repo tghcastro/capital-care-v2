@@ -54,13 +54,14 @@ Both gates count their label only when an approver added it: [scripts/approval_l
 
 ## Ship
 
-Defined in [.github/workflows/ship.yml](../../../.github/workflows/ship.yml). One job, `ship`, started by hand (`workflow_dispatch`) with a Linear issue code and a `release` box. It runs the [`ship`](../../../.claude/skills/ship/SKILL.md) skill with `anthropics/claude-code-action` (model `opus`), which takes the issue from its approved PRD to a merged pull request, and cuts a release when asked. Who does what and the setup: [operations/ship.md](../../operations/ship.md). Decision: [ADR-010](../../adr/010-run-the-ship-agent-in-github-actions.md).
+Defined in [.github/workflows/ship.yml](../../../.github/workflows/ship.yml). Started on a push to `main` that changes `.prd/**` (the merge of a PRD pull request is its approval, CAP-39), or by hand (`workflow_dispatch`) with a Linear issue code and a `release` box. The `resolve` job lists the issues to ship: the manual input, or each PRD the push made approved, found by [scripts/ship_trigger.py](../../../scripts/ship_trigger.py) (rules in [operations/ship.md](../../operations/ship.md#what-starts-a-run-on-a-merge)); it logs why any other `.prd/` change starts nothing. The `ship` job runs once per listed issue. It runs the [`ship`](../../../.claude/skills/ship/SKILL.md) skill with `anthropics/claude-code-action` (model `opus`), which takes the issue from its approved PRD to a merged pull request, and cuts a release when asked. Who does what and the setup: [operations/ship.md](../../operations/ship.md). Decision: [ADR-010](../../adr/010-run-the-ship-agent-in-github-actions.md).
 
-- **Who can start it:** only a login in `approvers` in [.github/human-approval.json](../../../.github/human-approval.json). The first step also checks the issue code and that the three secrets exist, and names what is missing.
+- **Who can start it:** only a login in `approvers` in [.github/human-approval.json](../../../.github/human-approval.json): the pusher on `main` (who merged the PRD) or the one who started it by hand. A push by anyone else lists no issue. The first step also checks the issue code and that the three secrets exist, and names what is missing.
 - **Identity:** the action gets the bot's token (`AGENT_GITHUB_TOKEN`) as `github_token`, with `bot_name: tghcastro-bot` and the bot's user id (looked up with `GITHUB_TOKEN`). Commits, pushes, the PR, auto-merge and the release tag are made as `tghcastro-bot`, and its pushes start the PR workflows (pushes made with `GITHUB_TOKEN` start none). The job's own `GITHUB_TOKEN` has `contents: read` only.
 - **Tools:** read and edit files, sub-agents, and `Bash` limited to `pnpm`, `node`, `npx playwright`, `git`, `gh pr`, `gh run`, `python3`, `scripts/release.sh` and basic file commands. Force pushes, deleting branches or tags, turning auto-merge off and editing PR labels are denied. The repository's `.claude/settings.json` deny rules also apply.
-- **Secrets in steps:** none is set before `pnpm install`, so install scripts never see one. `LINEAR_API_KEY` is set only on the Claude Code step and the report step.
-- **One run at a time:** `concurrency: ship`, never cancelled by a second run.
+- **Secrets in steps:** none is set before `pnpm install`, so install scripts never see one. `LINEAR_API_KEY` is set only on the start-comment step, the Claude Code step and the report step. The `resolve` job uses no secret.
+- **Start comment:** before Claude Code starts, the job posts `Ship run started on CAP-n` on the Linear issue, with how it started and the run link. If the comment fails, the run goes on with a warning.
+- **One run at a time:** the `ship` job has `concurrency: ship`, never cancelled by a second run, and `max-parallel: 1` for two issues from one push. The concurrency group sits on the `ship` job only, so a `.prd/` push that starts nothing never enters the queue. GitHub keeps one waiting job per group: a third replaces the waiting one, which is then started again by hand.
 - **Report:** the last step always runs. It writes the outcome and the cost Claude Code reported to the step summary. When the skill did not report `merged`, `released` or `stopped` (time limit, crash), it posts the stop comment on the Linear issue with [scripts/linear.py](../../../scripts/linear.py) and fails the job.
 - **Time:** the Claude Code step stops at 110 minutes, under the job's 120, so the report step still runs.
 
@@ -72,7 +73,7 @@ Defined in [.github/workflows/ship.yml](../../../.github/workflows/ship.yml). On
 | Push to `main` | test, security, build, publish |
 | Push of a tag matching `v*.*.*` | test, security, build, publish, release |
 
-`spec-gates` runs on pull requests to `main` only (opened, synchronize, reopened, edited), in its own workflow. `code-review` (pull_request) and `human-approval` (pull_request_target) run on pull requests to `main` only, also when a label is added or removed, each in its own workflow. `ship` runs only when started by hand (`workflow_dispatch`).
+`spec-gates` runs on pull requests to `main` only (opened, synchronize, reopened, edited), in its own workflow. `code-review` (pull_request) and `human-approval` (pull_request_target) run on pull requests to `main` only, also when a label is added or removed, each in its own workflow. `ship` runs on a push to `main` that changes `.prd/**`, and when started by hand (`workflow_dispatch`).
 
 Concurrent runs are cancelled for pull requests only. Runs on `main` and on tags always finish.
 
@@ -90,6 +91,7 @@ Every job declares `timeout-minutes`, so a hung job ends on its own instead of r
 | spec-gates | spec-gates.yml | 20 |
 | code-review | code-review.yml | 20 |
 | human-approval | human-approval.yml | 5 |
+| resolve | ship.yml | 5 |
 | ship | ship.yml | 120 (the Claude Code step: 110) |
 | Analyze | codeql.yml | 30 |
 

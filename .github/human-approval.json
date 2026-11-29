@@ -15,6 +15,7 @@
     { "glob": "scripts/human_approval.py", "reason": "Human approval script (guardrail)" },
     { "glob": "scripts/code_review_report.py", "reason": "Code review gate script (guardrail)" },
     { "glob": "scripts/approval_labels.py", "reason": "Approval label check (guardrail)" },
+    { "glob": "scripts/ship_trigger.py", "reason": "What starts the Ship agent (guardrail)" },
     { "glob": ".claude/**", "reason": "Claude Code permissions, hooks, skills (guardrail)" },
     { "glob": ".githooks/**", "reason": "Local git hooks (guardrail)" },
     { "glob": ".nvmrc", "reason": "Node version" },

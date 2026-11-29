@@ -16,16 +16,16 @@ Decision: [ADR-010](../adr/010-run-the-ship-agent-in-github-actions.md). The ski
 | 1 | Create the Linear issue `CAP-n` | You | Linear |
 | 2 | Write the PRD with `tlc-prd`; the session opens a PR with only the PRD | You and the agent | A Claude Code session (web or local); the PR is authored by you (web) or the bot (local) |
 | 3 | Review the PRD and confirm it (its `Status:` line says `confirmed by tghcastro, <date>`) | You | The PRD pull request |
-| 4 | Merge the PRD pull request | You | GitHub, `tghcastro` |
-| 5 | Start the run: **Actions → Ship → Run workflow**, type `CAP-n`, tick **release** if you want a release after the merge. (After CAP-39, step 4 starts it for you.) | You | GitHub, `tghcastro` |
+| 4 | Merge the PRD pull request. The merge is the approval: it starts the Ship run, and the issue gets a `Ship run started` comment with the run link | You | GitHub, `tghcastro` |
+| 5 | Want a release after the merge? Add `Release: yes` to the issue's Agent notes before you merge | You | Linear |
 | 6 | Plan (approved by the agent under AP-1, or a stop for you), checks, build, independent verification, push, open the PR, turn on auto-merge | The agent | A GitHub Actions runner, `tghcastro-bot` |
 | 7 | CI, `spec-gates`, `code-review`, `human-approval` on the PR; the agent fixes red checks and review findings | GitHub and the agent | Workflows; fixes pushed as `tghcastro-bot` |
 | 8 | Merge when every required check is green | GitHub auto-merge | — |
-| 9 | Release tag, only if you asked (step 5 box, or `Release: yes` in the issue's Agent notes) | The agent | `tghcastro-bot` |
+| 9 | Release tag, only if you asked (`Release: yes` in the issue's Agent notes, or the **release** box of a manual run) | The agent | `tghcastro-bot` |
 | 10 | Run summary on the Linear issue | The agent | Linear, shown as you (your API key) |
 | 11 | Deploy (`PRD_IMAGE_TAG` on the production host) | You | Production host |
 
-Your part after step 5: answer a stop, add `owner-approved` when a PR makes a protected change, and
+Your part after step 4: answer a stop, add `owner-approved` when a PR makes a protected change, and
 deploy.
 
 ## When the run stops
@@ -43,7 +43,8 @@ If the run ends without a summary or a stop (it hit the 110-minute ceiling or cr
 workflow's last step posts the stop comment for it.
 
 **To resume:** reply on the Linear issue (your comment is the answer the next run reads), then start
-the run again with the same `CAP-n` (step 5). It continues from the branch, the files and the open
+the run again by hand: **Actions → Ship → Run workflow**, type `CAP-n`, tick **release** if you want
+a release after the merge. It continues from the branch, the files and the open
 pull request. For a stop that waits on a gate (SC-9), adding `owner-approved` is enough: the PR is
 already set to auto-merge, so you do not need a new run unless you asked for a release.
 
@@ -81,6 +82,22 @@ The workflow's first step fails, naming the missing secret, until all three are 
   minutes whatever the limit says, so raising `wall_time` above that needs a workflow change.
 - **Cost:** the run cannot read its own cost while it runs. The run's step summary shows the total
   cost Claude Code reported, and the stop comments say `not measured`.
-- **One run at a time:** a second run waits for the first to finish.
+- **One run at a time:** a second run waits for the first to finish. GitHub keeps only one waiting
+  run: if a third arrives while one waits, the waiting one is cancelled. Start it again by hand.
 - **Who can start it:** only a login listed in `approvers` in
-  [`.github/human-approval.json`](../../.github/human-approval.json).
+  [`.github/human-approval.json`](../../.github/human-approval.json): the one who merges the PRD, or
+  who starts the run by hand.
+
+## What starts a run on a merge
+
+A push to `main` that touches `.prd/` runs the workflow's `resolve` job
+([`scripts/ship_trigger.py`](../../scripts/ship_trigger.py)). For each PRD file the push added or
+changed, a run starts only when:
+
+1. its `> Status:` line starts with `confirmed by` or `Approved by`;
+2. this push made it approved (a new file, or a Status line that was not approved before). Fixing a
+   typo in an approved PRD starts nothing;
+3. it names one issue: the only `CAP-n` in the file, else the only one on its `- Decision:` line.
+
+Anything else starts nothing, and the `resolve` job's log says why for each file. Two PRDs approved
+by one push run one after the other. The agent checks the PRD status again when it starts.
