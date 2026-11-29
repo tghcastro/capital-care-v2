@@ -7,6 +7,7 @@ Applies to humans and AI agents alike.
 - `main` is always in a working state. Never commit directly to it.
 - Work on short-lived branches created from `main`, and merge through a pull request (PR).
 - PRs are merged with **squash merge**, so each PR becomes one commit on `main`. The PR title becomes the commit subject and must follow the [commit pattern](#commit-messages).
+- Agent PRs merge through GitHub [auto-merge](#auto-merge), never by hand.
 
 ## Branch Protection
 
@@ -17,6 +18,15 @@ Applies to humans and AI agents alike.
 - **Required status checks:** all of these must be green before a merge: `test`, `security`, `build` (workflow [CI/CD](./ci-cd.md)), `Analyze` (workflow CodeQL, shown as `CodeQL / Analyze`), `spec-gates` (workflow Spec gates), `code-review` (workflow Code review) and `human-approval` (workflow Human approval). Add each new gate to this list in the ruleset and here when it arrives.
 - **Up to date:** the PR branch must be up to date with `main` before merging (strict status checks).
 - A check that is skipped or missing does not count as passing.
+
+### Auto-merge
+
+The repository setting **Allow auto-merge** is on (Settings → General → Pull Requests). It is a setting, not a file in this repository.
+
+- An agent turns on auto-merge with the squash method on every PR it opens: `enable_pr_auto_merge` (`mergeMethod: SQUASH`) in the GitHub MCP tools, or `gh pr merge <number> --auto --squash`. GitHub then merges when the ruleset above is satisfied: every required check green and the branch up to date. The full rule is MP-1 in [workflow.md](../../workflow.md#merge-policy) ([ADR-008](../../adr/008-auto-merge-for-agent-pull-requests.md)).
+- Auto-merge does not update a branch that falls behind `main`; the agent merges `main` into it (no rebase or force push).
+- Auto-merge runs as the account that turned it on, so the merge triggers the `main` workflows ([ci-cd.md](./ci-cd.md#triggers)). Do not turn it on from a workflow with `GITHUB_TOKEN`: a merge made with that token does not start other workflows, and the image would not be published.
+- A PR with a protected change keeps auto-merge on and merges when the owner adds `owner-approved` (below). To approve without merging, the owner turns auto-merge off first.
 
 ### Approval Labels
 

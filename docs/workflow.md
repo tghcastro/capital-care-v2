@@ -32,7 +32,7 @@ flowchart LR
     F --> G[CI: tests, audit,<br/>CodeQL, image build,<br/>code review]
     F -.->|protected change<br/>or review off| O[Owner review<br/>labels]
     O -.-> H
-    G --> H[Squash merge<br/>issue moves to Done]
+    G --> H[Auto-merge, squash<br/>issue moves to Done]
     H --> I[Release tag<br/>image on GHCR]
     E -.-> J[Independent<br/>verification]
     J -.-> F
@@ -73,7 +73,7 @@ Decided in [ADR-004](adr/004-plan-auto-approval-policy.md). The agent approves a
 
 **Record.** An auto-approval is written in `plan.md` as `**Approved**: <date> - policy: AP-1 - <which conditions were checked>`, never as the owner's words. The owner's own approval keeps `user: "<their words>"`.
 
-**What the PRD approval authorizes.** Local edits and commits, pushing the feature branch, opening the pull request, and merging it once every required check and the independent verifier pass. The required checks include `code-review` and `human-approval`, so a PR with a protected change, or opened while the automated review is off, merges only after the owner's label ([operations/code-review.md](operations/code-review.md)). It never authorizes a release, a deploy or a production data change: those need an explicit go-ahead for that action. A release the owner asks for is cut under [RP-1](#release-policy).
+**What the PRD approval authorizes.** Local edits and commits, pushing the feature branch, opening the pull request, and merging it once every required check and the independent verifier pass. The merge always goes through GitHub auto-merge under [MP-1](#merge-policy). The required checks include `code-review` and `human-approval`, so a PR with a protected change, or opened while the automated review is off, merges only after the owner's label ([operations/code-review.md](operations/code-review.md)). It never authorizes a release, a deploy or a production data change: those need an explicit go-ahead for that action. A release the owner asks for is cut under [RP-1](#release-policy).
 
 The skill change is a documented fork, see [`FORK.md`](../.claude/skills/tlc-spec-lean/FORK.md).
 
@@ -137,6 +137,31 @@ Limits: fix attempts <used>/<max>, wall time <used>/<max>, cost <used>/<max or "
 
 Both messages carry the issue code, the reason and the decision or action needed. That is what makes a stop answerable within minutes.
 
+### Merge policy
+
+Decided in [ADR-008](adr/008-auto-merge-for-agent-pull-requests.md). An agent never merges a pull request by hand: it turns on GitHub auto-merge, and GitHub merges when the rule holds.
+
+**MP-1: auto-merge an agent pull request.** Right after opening a PR, the agent turns on auto-merge with the **squash** method: `enable_pr_auto_merge` with `mergeMethod: SQUASH` in the GitHub MCP tools, or `gh pr merge <number> --auto --squash`. GitHub merges the PR when all of these hold, and not before:
+
+1. Every required status check of the `main` ruleset is green ([git.md](tech/definitions/git.md#branch-protection)). Among them:
+   - `spec-gates`: for a `feat` or `fix` PR, the feature's `verification.md` passes (every check judged, every finding closed) and every proof in `checks.md` passes.
+   - `code-review`: no blocking review finding is open.
+   - `human-approval`: the PR makes no protected change, or the owner added `owner-approved`.
+2. The branch is up to date with `main`.
+
+**Protected changes always wait for the owner.** A PR that changes CI (`.github/workflows/` and the other guardrails), permissions or anything else under `.claude/`, `docs/adr/`, or any other path or change listed in [operations/code-review.md](operations/code-review.md#what-needs-your-approval-human-approval) fails `human-approval` until the owner adds `owner-approved`, even when every other check is green. Auto-merge stays on, so that label is the owner's go-ahead: the PR merges as soon as it is added and every check is green. To approve without merging, the owner turns auto-merge off on the PR first.
+
+**While the PR is open**, the agent:
+
+- fixes a red check or a blocking `code-review` finding and pushes (SC-4 limits apply);
+- updates a branch that fell behind `main` by merging `main` into it (no rebase, no force push), then lets the checks run again. On a gated PR, do it before stopping with SC-9, so the owner's label lands on an up-to-date branch;
+- stops with **SC-9** when `human-approval` or `code-review` waits for the owner, and leaves the PR open with auto-merge on;
+- stops with **SC-7** when auto-merge cannot be turned on (the repository setting "Allow auto-merge" is off, or the tool or permission is missing), and leaves the PR open.
+
+The agent never presses the merge button or calls a merge tool directly, never turns auto-merge off to get around a check, and never asks for a bypass. One exception: if GitHub refuses to turn on auto-merge because the PR is already mergeable (every required check green, branch up to date), the rule already holds, and the agent squash-merges it once. The work on the issue is done when the PR has merged or a stop has been posted.
+
+**Scope.** MP-1 applies to pull requests an agent opens. The owner merges their own PRs as they choose. Until the agent has its own GitHub identity (CAP-42), both share the owner's account, so an "agent PR" is one the agent opened in its run, not something GitHub can tell apart.
+
 ### Release policy
 
 Decided in [ADR-007](adr/007-release-policy.md). Releases are batched: one is cut when the owner asks for it. How the version, the notes and the pipeline work is in [ci-cd.md](tech/definitions/ci-cd.md#releases).
@@ -154,7 +179,7 @@ The agent then runs `scripts/release.sh`, watches the tag's `CI/CD` run until th
 
 ### 4. Build, review, ship
 
-The agent works on a branch named after the issue, follows [Conventional Commits](https://www.conventionalcommits.org/) and opens a PR from the [template](../.github/PULL_REQUEST_TEMPLATE.md) with `Closes CAP-n`. The Linear GitHub integration moves the issue as the PR opens and merges. CI runs tests, a dependency audit and CodeQL, builds the Docker image, and publishes it to GHCR. An AI reviewer (`code-review`) checks the code against the definitions and ADRs, and a fixed-rule gate (`human-approval`) holds protected changes (definitions, guardrails, new libraries, base images) for the owner. How to read, clear, enable and disable them: [operations/code-review.md](operations/code-review.md). Conventions are in [`git.md`](tech/definitions/git.md) and [`ci-cd.md`](tech/definitions/ci-cd.md).
+The agent works on a branch named after the issue, follows [Conventional Commits](https://www.conventionalcommits.org/) and opens a PR from the [template](../.github/PULL_REQUEST_TEMPLATE.md) with `Closes CAP-n`. The Linear GitHub integration moves the issue as the PR opens and merges. CI runs tests, a dependency audit and CodeQL, builds the Docker image, and publishes it to GHCR. An AI reviewer (`code-review`) checks the code against the definitions and ADRs, and a fixed-rule gate (`human-approval`) holds protected changes (definitions, guardrails, new libraries, base images) for the owner. How to read, clear, enable and disable them: [operations/code-review.md](operations/code-review.md). The agent turns on auto-merge when it opens the PR, so a PR that passes every check merges with no owner action ([merge policy](#merge-policy)). Conventions are in [`git.md`](tech/definitions/git.md) and [`ci-cd.md`](tech/definitions/ci-cd.md).
 
 ### 5. Learn
 

@@ -16,6 +16,11 @@ Every pull request to `main` gets two checks, both required before a merge:
 | `code-review`    | Does the code follow `docs/tech/definitions/` and the accepted ADRs? An AI reviewer (the [`pr-review`](../../.claude/skills/pr-review/SKILL.md) skill) reads the diff. | A model, held to strict rules                                                                                                                        | No open blocking finding, or the owner adds `review-override` |
 | `human-approval` | Does the PR make a change that always needs a person? (list below)                                                                                                     | Fixed rules in [`.github/human-approval.json`](../../.github/human-approval.json) and [`scripts/human_approval.py`](../../scripts/human_approval.py) | No protected change, or the owner adds `owner-approved`       |
 
+Agent PRs have GitHub auto-merge on ([merge policy](../workflow.md#merge-policy)): a PR merges by
+itself as soon as both checks and every other required check are green. On a PR that waits for you,
+adding the label is therefore also the go-ahead to merge. To approve without merging, turn
+auto-merge off on the PR (**Disable auto-merge**) before adding the label.
+
 The two checks are independent: one never clears the other. Both **fail closed**: when they cannot
 decide, the PR waits for you. When a check waits for you, the agent stops, posts in Linear and
 `#capital-care` (stop condition SC-9 in
@@ -53,8 +58,8 @@ flowchart TD
 
 - **Rules:** anything under `docs/tech/`, `docs/adr/`, `docs/workflow.md`, or any `AGENTS.md`.
 - **Guardrails:** `.github/workflows/`, `.github/dependabot.yml`, `.github/spec-gates-exempt.txt`,
-  `.github/human-approval.json`, the gate scripts in `scripts/`, `.claude/settings.json`,
-  `.claude/skills/`, `.githooks/`.
+  `.github/human-approval.json`, the gate scripts in `scripts/`, everything under `.claude/`
+  (permissions, hooks, skills), `.githooks/`.
 - **Runtime and supply chain:** `.nvmrc`, `.npmrc`, `.pnpmfile.cjs`; a **new library** in any
   `package.json` (production or development; version bumps do not count); a changed
   `packageManager`; a new or changed override in `pnpm-workspace.yaml`.
@@ -219,7 +224,8 @@ instead.
 2. Review those changes. For a new library: is it maintained, is the license fine, is it needed,
    is it in the right section? For a base image: is the tag pinned and trusted? For a rule change:
    do you agree with the new rule?
-3. Add `owner-approved`. A new push removes it, so approve after the last push.
+3. Add `owner-approved`. A new push removes it, so approve after the last push. If auto-merge is
+   on, the PR merges right away once every check is green.
 
 ## Reporting
 
@@ -290,6 +296,9 @@ One-time steps, done by the owner:
    color.
 4. **Required checks:** add `code-review` and `human-approval` to the `main` ruleset
    ([git.md](../tech/definitions/git.md#branch-protection)).
+5. **Auto-merge:** turn on **Allow auto-merge** (Settings → General → Pull Requests). Without it,
+   agents cannot turn on auto-merge and stop with SC-7
+   ([git.md](../tech/definitions/git.md#auto-merge)).
 
 ## Troubleshooting
 
