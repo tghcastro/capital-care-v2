@@ -11,7 +11,7 @@ Subcommands:
   state   --comment-file F --out F       read the previous summary comment, write its state JSON
                                          (prints `last_sha=<sha>` and `last_status=<status>`)
   report  --mode M --labels L --event E --head-sha S --body-out F
-          [--output-file F] [--previous-file F] [--label-out F]
+          [--output-file F] [--previous-file F] [--label-out F] [--execution-file F]
                                          write the new comment body and the outcome label;
                                          exit 0 pass, 1 fail
 
@@ -44,6 +44,8 @@ LABEL_FIXED = "ai-review: fixed"
 LABEL_OVERRIDDEN = "ai-review: overridden"
 OUTCOME_LABELS = (LABEL_CLEAN, LABEL_FIXED, LABEL_OVERRIDDEN)
 HOWTO = "docs/operations/code-review.md"
+REASON_MAX = 300
+SECRET_RE = re.compile(r"(sk-ant-[A-Za-z0-9_-]{4})[A-Za-z0-9_-]*")
 
 
 def read_text(path):
@@ -76,6 +78,40 @@ def load_json(path):
         return json.loads(text)
     except json.JSONDecodeError:
         return None
+
+
+def failure_reason(path):
+    """Why a review returned no result, from claude-code-action's execution file, or ''.
+
+    The file holds the session's messages (a JSON array, or one JSON object per line). The last
+    `result` message carries the error text, e.g. an authentication or usage-limit message. The
+    reason goes into a public comment, so it is shortened to one line and token-like strings are
+    redacted.
+    """
+    if not path or not os.path.exists(path):
+        return ""
+    text = read_text(path).strip()
+    if not text:
+        return ""
+    try:
+        data = json.loads(text)
+        messages = data if isinstance(data, list) else [data]
+    except json.JSONDecodeError:
+        messages = []
+        for line in text.splitlines():
+            try:
+                messages.append(json.loads(line))
+            except json.JSONDecodeError:
+                continue
+    results = [m for m in messages if isinstance(m, dict) and m.get("type") == "result"]
+    if not results:
+        return ""
+    last = results[-1]
+    reason = last.get("result") or last.get("errors") or last.get("subtype") or ""
+    if not isinstance(reason, str):
+        reason = json.dumps(reason)
+    reason = SECRET_RE.sub(r"\1***", " ".join(reason.split()))
+    return reason if len(reason) <= REASON_MAX else reason[: REASON_MAX - 1] + "…"
 
 
 def valid_result(result):
@@ -169,9 +205,12 @@ def cell(text):
     return str(text or "").replace("|", "\\|").replace("\n", " ")
 
 
-def render(state, passes, headline):
+def render(state, passes, headline, reason=""):
     icon = "✅" if passes else "⛔"
     lines = ["## Automated code review", "", f"{icon} **{headline}**", ""]
+    if state.get("status") == "failed" and reason:
+        shown = reason.replace("`", "'")
+        lines += [f"Reason reported by the reviewer: `{shown}`", ""]
     if state.get("status") == "reviewed":
         sha = state.get("reviewed_sha", "")[:7]
         lines.append(f"Reviewed commit `{sha}` ({state.get('review_mode', 'full')} review).")
@@ -221,13 +260,16 @@ def cmd_report(args):
     if passes and not verdict(state, False)[0]:
         state["history"]["overridden"] = True  # it passes only because of the owner's label
     label = outcome_label(state, passes)
+    reason = failure_reason(args.execution_file) if state.get("status") == "failed" else ""
     with open(args.body_out, "w", encoding="utf-8") as f:
-        f.write(render(state, passes, headline))
+        f.write(render(state, passes, headline, reason))
     if args.label_out:
         with open(args.label_out, "w", encoding="utf-8") as f:
             f.write(label or "")
     print(f"code-review: {'PASS' if passes else 'FAIL'} ({headline})")
     print(f"outcome label: {label or '(none)'}")
+    if reason:
+        print(f"reason: {reason}")
     if not passes:
         print(f"::error::code-review: {headline}")
     return 0 if passes else 1
@@ -248,6 +290,7 @@ def main(argv=None):
     r.add_argument("--previous-file", default="")
     r.add_argument("--body-out", required=True)
     r.add_argument("--label-out", default="", help="file that receives the outcome label (empty when none)")
+    r.add_argument("--execution-file", default="", help="claude-code-action's execution output, to explain a failed review")
     args = p.parse_args(argv)
     return cmd_state(args) if args.cmd == "state" else cmd_report(args)
 
