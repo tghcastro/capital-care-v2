@@ -1,0 +1,25 @@
+meta {
+  name: 19 Create with malformed JSON
+  type: http
+  seq: 19
+}
+
+post {
+  url: {{baseUrl}}/categories
+  body: text
+  auth: none
+}
+
+headers {
+  Content-Type: application/json
+}
+
+body:text {
+  {"name":
+}
+
+assert {
+  res.status: eq 400
+  res.body.title: eq Bad Request
+  res.body.detail: eq The request body is not valid JSON
+}

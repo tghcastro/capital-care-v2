@@ -22,7 +22,9 @@ beforeEach(async () => {
   migrateLedger(process.env.DB_PATH);
   records = [];
   accountId = undefined;
-  const app = createApp({ logger: { info: (record) => void records.push(record) } });
+  const app = createApp({
+    logger: { info: (record) => void records.push(record), error: () => undefined },
+  });
   await new Promise<void>((resolve) => {
     server = app.listen(0, '127.0.0.1', () => resolve());
   });
