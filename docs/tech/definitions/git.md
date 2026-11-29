@@ -46,6 +46,7 @@ The outcome labels `ai-review: clean`, `ai-review: fixed` and `ai-review: overri
 The agent has its own GitHub account, `tghcastro-bot`, a collaborator with the **Write** role ([ADR-009](../../adr/009-agent-github-identity-and-owner-only-approval-labels.md)). Never give it Maintain or Admin, and never list it in `approvers` or [.github/CODEOWNERS](../../../.github/CODEOWNERS).
 
 - **Local Claude Code sessions** work as the bot. Once per clone, on the machine that runs them: `gh auth login` with the bot's token, `gh auth setup-git`, and set `git config user.name "tghcastro-bot"` and `git config user.email` to the bot's GitHub noreply address. Commits, pushes, PRs and auto-merge then run as the bot. The token stays on that machine; it is never committed or pasted into a session.
+- **The Ship workflow** ([ci-cd.md](./ci-cd.md#ship)) works as the bot through the repository secret `AGENT_GITHUB_TOKEN`, a fine-grained token limited to this repository ([ADR-010](../../adr/010-run-the-ship-agent-in-github-actions.md)). Its branches follow the `<type>/CAP-<n>-<slug>` format.
 - **Claude Code cloud sessions** reach GitHub only through the owner's linked account, so their commits and PRs are authored by the owner. The approval labels there are enforced by policy only.
 - **CODEOWNERS** lists the owner for the paths in `.github/human-approval.json`, so GitHub requests the owner's review on a bot PR. The `main` ruleset does not require code-owner review: GitHub never lets an author approve their own PR, so owner-authored PRs could not merge.
 

@@ -1,0 +1,153 @@
+# Ship: run the `ship` skill (.claude/skills/ship/SKILL.md) for one Linear issue with an approved PRD.
+# Claude Code plans, builds, verifies, opens the pull request and turns on auto-merge, acting as the
+# agent's own account `tghcastro-bot` through its token. See docs/operations/ship.md and ADR-010.
+#
+# Started by hand (Actions tab -> Ship -> Run workflow) by an approver listed in
+# .github/human-approval.json. CAP-39 adds the automatic start when a PRD is merged.
+#
+# Secrets: AGENT_GITHUB_TOKEN (the bot's fine-grained token), LINEAR_API_KEY (stop messages and the
+# run summary on the issue), CLAUDE_CODE_OAUTH_TOKEN (shared with code-review).
+
+name: Ship
+
+on:
+  workflow_dispatch:
+    inputs:
+      issue:
+        description: 'Linear issue code, e.g. CAP-42 (its PRD must be confirmed and on main)'
+        required: true
+        type: string
+      release:
+        description: 'Cut a release after the merge (the release policy RP-1 still applies)'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# One feature at a time. A second run waits; it never cancels a running one.
+concurrency:
+  group: ship
+  cancel-in-progress: false
+
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+
+jobs:
+  ship:
+    name: ship
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0 # branches and release tags
+          persist-credentials: false # claude-code-action sets up git with the bot's token
+
+      - name: Check the input, the caller and the secrets
+        env:
+          ISSUE: ${{ inputs.issue }}
+          ACTOR: ${{ github.actor }}
+          HAS_AGENT_TOKEN: ${{ secrets.AGENT_GITHUB_TOKEN != '' }}
+          HAS_LINEAR_KEY: ${{ secrets.LINEAR_API_KEY != '' }}
+          HAS_CLAUDE_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
+        run: |
+          fail=0
+          if ! printf '%s' "$ISSUE" | grep -Eq '^CAP-[1-9][0-9]*$'; then
+            echo "::error::'$ISSUE' is not an issue code like CAP-42."; fail=1
+          fi
+          if ! jq -e --arg a "$ACTOR" '.approvers | map(ascii_downcase) | index($a | ascii_downcase)' \
+            .github/human-approval.json > /dev/null; then
+            echo "::error::$ACTOR is not an approver in .github/human-approval.json: only an approver starts a run."; fail=1
+          fi
+          for pair in "AGENT_GITHUB_TOKEN:$HAS_AGENT_TOKEN" "LINEAR_API_KEY:$HAS_LINEAR_KEY" \
+            "CLAUDE_CODE_OAUTH_TOKEN:$HAS_CLAUDE_TOKEN"; do
+            if [ "${pair#*:}" != "true" ]; then
+              echo "::error::The repository secret ${pair%%:*} is missing. See docs/operations/ship.md#setup."; fail=1
+            fi
+          done
+          exit "$fail"
+
+      - name: Find the agent account's id (git author email)
+        id: bot
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "id=$(gh api users/tghcastro-bot --jq .id)" >> "$GITHUB_OUTPUT"
+
+      # The proofs are the project's own build and test commands. No secret is set before this
+      # point, so install scripts never see one.
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      - name: Run the ship skill
+        id: claude
+        timeout-minutes: 110 # under the job limit, so the report step below still runs
+        continue-on-error: true # the report step posts a stop when the run ends without one
+        uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c # v1.0.290
+        env:
+          LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          # The bot's token: commits, pushes, the PR and auto-merge are made as tghcastro-bot, and
+          # its pushes start the PR checks (pushes made with GITHUB_TOKEN start no workflow).
+          github_token: ${{ secrets.AGENT_GITHUB_TOKEN }}
+          bot_name: tghcastro-bot
+          bot_id: ${{ steps.bot.outputs.id }}
+          prompt: |
+            Use the ship skill (.claude/skills/ship/SKILL.md) for ${{ inputs.issue }}.
+
+            Release: ${{ inputs.release && 'yes' || 'no' }}
+            Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+            Outcome file: ${{ runner.temp }}/ship-outcome
+
+            You run in GitHub Actions as tghcastro-bot. No person reads this session: never ask a
+            question here. Anything that needs the owner is a stop, posted on the Linear issue.
+          claude_args: |
+            --model opus
+            --permission-mode acceptEdits
+            --add-dir ${{ runner.temp }}
+            --allowedTools "Read,Edit,MultiEdit,Write,Glob,Grep,Task,Agent,TodoWrite,Bash(pnpm:*),Bash(node:*),Bash(npx playwright:*),Bash(git:*),Bash(gh pr:*),Bash(gh run:*),Bash(python3:*),Bash(scripts/release.sh:*),Bash(bash scripts/release.sh:*),Bash(date:*),Bash(sleep:*),Bash(ls:*),Bash(cat:*),Bash(head:*),Bash(tail:*),Bash(wc:*),Bash(grep:*),Bash(find:*),Bash(jq:*),Bash(mkdir:*),Bash(cp:*),Bash(mv:*),Bash(rm:*),Bash(printf:*),Bash(echo:*),Bash(test:*)"
+            --disallowedTools "Bash(git push --force:*),Bash(git push -f:*),Bash(git push --force-with-lease:*),Bash(git push --delete:*),Bash(git tag -d:*),Bash(git tag --delete:*),Bash(gh pr merge --disable-auto:*),Bash(gh pr edit --add-label:*),Bash(gh pr edit --remove-label:*)"
+
+      # Every run ends with a summary or a stop on the Linear issue. When the skill could not post
+      # one (time limit, crash, missing access), this step posts the stop instead.
+      - name: Report the run
+        if: ${{ always() }}
+        env:
+          LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}
+          ISSUE: ${{ inputs.issue }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          OUTCOME_FILE: ${{ runner.temp }}/ship-outcome
+          EXECUTION_FILE: ${{ steps.claude.outputs.execution_file }}
+          CLAUDE_OUTCOME: ${{ steps.claude.outcome }}
+        run: |
+          outcome="$(tr -d '[:space:]' < "$OUTCOME_FILE" 2>/dev/null || true)"
+          cost="not measured"
+          if [ -n "$EXECUTION_FILE" ] && [ -f "$EXECUTION_FILE" ]; then
+            usd="$(jq -r '[.[] | select(.type == "result")] | last | .total_cost_usd // empty' "$EXECUTION_FILE" 2>/dev/null || true)"
+            [ -n "$usd" ] && cost="$(printf 'USD %.2f' "$usd")"
+          fi
+          {
+            echo "### Ship run on ${ISSUE}"
+            echo "- Outcome: ${outcome:-none reported (step ${CLAUDE_OUTCOME})}"
+            echo "- Cost reported by Claude Code: ${cost}"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if printf '%s' "$outcome" | grep -Eqx 'merged|released|stopped'; then exit 0; fi
+          if ! printf '%s' "$ISSUE" | grep -Eq '^CAP-[1-9][0-9]*$'; then exit 1; fi
+          cat > "$RUNNER_TEMP/stop-comment.md" <<EOF
+          Agent stopped on ${ISSUE}
+
+          Why: SC-5 Time limit (or the run failed) - the Ship workflow run ended (Claude Code step: ${CLAUDE_OUTCOME}) before the agent posted a summary or a stop.
+          Needed from you: read the run log, then start the run again (it resumes from the branch) or tell me what to change.
+          State: whatever was pushed stays on the issue's branch; no pull request was opened or changed by this step.
+          Limits: fix attempts not known, wall time not known, cost ${cost}
+          Run: ${RUN_URL}
+          EOF
+          python3 scripts/linear.py comment "$ISSUE" --body-file "$RUNNER_TEMP/stop-comment.md"
+          exit 1
