@@ -1,5 +1,5 @@
 import { getDbPath } from '../config.js';
-import { MIGRATIONS_FOLDER } from '../shared/persistence/migrate.js';
+import { MIGRATIONS_FOLDER, migrateLedgerDatabase } from '../shared/persistence/migrate.js';
 import { nodeBackupFiles, readNewestJournalMigration, sqliteBackupEngine } from './backup.adapters.js';
 import { parseBackupKeep } from './backup.names.js';
 import { BackupService } from './backup.service.js';
@@ -66,4 +66,38 @@ export async function runRestoreCommand(name: string | undefined, io: CommandIo 
     io.err(`Restore failed: ${reason(error)}. Current data was not changed.`);
     return 1;
   }
+}
+
+/**
+ * Migration step (CAP-37): backs up the database when migrations are pending, then applies them.
+ * A failed backup stops the step before any migration runs, so the app does not start on a
+ * schema change it could not undo. Returns the exit code.
+ */
+export async function runMigrateCommand(
+  io: CommandIo = processIo,
+  migrate: (dbPath: string) => void = migrateLedgerDatabase
+): Promise<number> {
+  const dbPath = getDbPath(io.env);
+  let backup: string | null = null;
+  try {
+    const result = await createService(io).backupBeforeMigrations();
+    if (result) {
+      backup = result.name;
+      io.out(`Backup before migrations created: ${result.name}`);
+      for (const warning of result.warnings) io.err(`Warning: ${warning}`);
+    }
+  } catch (error) {
+    io.err(`Backup before migrations failed: ${reason(error)}. No migration was applied.`);
+    return 1;
+  }
+
+  try {
+    migrate(dbPath);
+  } catch (error) {
+    const restore = backup ? ` The data before this step is in ${backup}.` : '';
+    io.err(`Migrations failed: ${reason(error)}.${restore}`);
+    return 1;
+  }
+  io.out(`✓ Migrations applied to ${dbPath}`);
+  return 0;
 }

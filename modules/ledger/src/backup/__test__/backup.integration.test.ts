@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { migrateLedgerDatabase } from '../../shared/persistence/migrate.js';
-import { runBackupCommand, runRestoreCommand, type CommandIo } from '../backup.command.js';
+import { runBackupCommand, runMigrateCommand, runRestoreCommand, type CommandIo } from '../backup.command.js';
 import { BackupService } from '../backup.service.js';
 import { nodeBackupFiles, readNewestJournalMigration, sqliteBackupEngine } from '../backup.adapters.js';
 import { clockOf } from './mocks/backup.fakes.js';
@@ -301,5 +301,86 @@ describe('restore command', () => {
     expect(out.at(-1)).toBe('Restored capital-care-20261126T120000000Z.db. There was no current data to save.');
     expect(categoryNames(dbPath)).toEqual(['Groceries']);
     expect(fs.readdirSync(backupDir)).toEqual(['capital-care-20261126T120000000Z.db']);
+  });
+});
+
+// CAP-37: the migration step backs up an existing database before it applies pending migrations.
+describe('migrate command', () => {
+  const PRE_MIGRATE = 'capital-care-20261127T090000000Z-pre-migrate.db';
+  const clock = () => clockOf('2026-11-27T09:00:00.000Z');
+
+  function appliedMigrations(file: string): number {
+    const db = open(file);
+    const { n } = db.prepare('SELECT count(*) AS n FROM __drizzle_migrations').get() as { n: number };
+    db.close();
+    return n;
+  }
+
+  /** Replaces the database with one that has only the first three migrations applied. */
+  function olderDatabase(): void {
+    fs.rmSync(dbPath);
+    migrateLedgerDatabase(dbPath, migrationsUpTo(3));
+  }
+
+  it('backs up the database, then applies the pending migrations', async () => {
+    olderDatabase();
+
+    const code = await runMigrateCommand(io(clock()));
+
+    expect(code).toBe(0);
+    expect(out).toEqual([`Backup before migrations created: ${PRE_MIGRATE}`, `✓ Migrations applied to ${dbPath}`]);
+    expect(err).toEqual([]);
+    expect(fs.readdirSync(backupDir)).toEqual([PRE_MIGRATE]);
+    expect(appliedMigrations(path.join(backupDir, PRE_MIGRATE))).toBe(3);
+    expect(appliedMigrations(dbPath)).toBe(4);
+  });
+
+  it('takes no backup when the database is up to date', async () => {
+    addCategory(dbPath, 'c1', 'Food');
+
+    const code = await runMigrateCommand(io(clock()));
+
+    expect(code).toBe(0);
+    expect(out).toEqual([`✓ Migrations applied to ${dbPath}`]);
+    expect(fs.readdirSync(backupDir)).toEqual([]);
+    expect(categoryNames(dbPath)).toEqual(['Food']);
+  });
+
+  it('takes no backup and creates the database when there is none', async () => {
+    fs.rmSync(dbPath);
+    fs.rmSync(backupDir, { recursive: true });
+
+    const code = await runMigrateCommand(io(clock()));
+
+    expect(code).toBe(0);
+    expect(appliedMigrations(dbPath)).toBe(4);
+  });
+
+  it('applies no migration when the backup fails', async () => {
+    olderDatabase();
+    fs.rmSync(backupDir, { recursive: true });
+
+    const code = await runMigrateCommand(io(clock()));
+
+    expect(code).toBe(1);
+    expect(out).toEqual([]);
+    expect(err).toEqual([
+      `Backup before migrations failed: the backup folder ${backupDir} does not exist. No migration was applied.`,
+    ]);
+    expect(appliedMigrations(dbPath)).toBe(3);
+  });
+
+  it('names the backup when a migration fails after it', async () => {
+    olderDatabase();
+
+    const code = await runMigrateCommand(io(clock()), () => {
+      throw new Error('SQLITE_ERROR: near "DROP"');
+    });
+
+    expect(code).toBe(1);
+    expect(err).toEqual([
+      `Migrations failed: SQLITE_ERROR: near "DROP". The data before this step is in ${PRE_MIGRATE}.`,
+    ]);
+    expect(fs.readdirSync(backupDir)).toEqual([PRE_MIGRATE]);
   });
 });

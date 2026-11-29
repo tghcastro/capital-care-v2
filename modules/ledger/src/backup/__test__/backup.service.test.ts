@@ -50,6 +50,7 @@ describe('backup names', () => {
   it('door 2 recognises only backup names', () => {
     expect(isBackupName('capital-care-20261127T210500123Z.db')).toBe(true);
     expect(isBackupName('capital-care-20261127T210500123Z-pre-restore.db')).toBe(true);
+    expect(isBackupName('capital-care-20261127T210500123Z-pre-migrate.db')).toBe(true);
     for (const name of ['notes.txt', '../capital-care.db', 'capital-care.db', 'capital-care-20261127T210500Z.db',
       'capital-care-20261127T210500123Z.db.partial', 'x/capital-care-20261127T210500123Z.db']) {
       expect(isBackupName(name), name).toBe(false);
@@ -284,5 +285,62 @@ describe('restore', () => {
     fs.files.set(`${DB}-shm`, 'old shm');
     await service(5).restore(CHOSEN);
     expect(fs.list('/data')).toEqual(['capital-care.db']);
+  });
+});
+
+// CAP-37: the backup taken by the migration step before it applies pending migrations.
+describe('backup before migrations', () => {
+  const PRE_MIGRATE = 'capital-care-20261127T210500123Z-pre-migrate.db';
+
+  it('names the backup with the pre-migrate suffix', () => {
+    expect(formatBackupName(new Date('2026-11-27T21:05:00.123Z'), 'pre-migrate')).toBe(PRE_MIGRATE);
+  });
+
+  it('backs up the database when the app ships a newer migration', async () => {
+    engine.migrations.set(DB, APP_NEWEST - 1);
+    const result = await service(5).backupBeforeMigrations();
+    expect(result).toEqual({ name: PRE_MIGRATE, warnings: [] });
+    expect(fs.files.get(path.join(DIR, PRE_MIGRATE))).toBe('current data');
+    expect(fs.files.get(DB)).toBe('current data');
+  });
+
+  it('takes no backup when every migration is applied', async () => {
+    engine.migrations.set(DB, APP_NEWEST);
+    expect(await service(5).backupBeforeMigrations()).toBeNull();
+    expect(backupsIn()).toEqual([]);
+  });
+
+  it('takes no backup when there is no database yet', async () => {
+    fs.files.delete(DB);
+    expect(await service(5).backupBeforeMigrations()).toBeNull();
+    expect(backupsIn()).toEqual([]);
+  });
+
+  it('takes no backup of a database with no applied migration', async () => {
+    engine.migrations.set(DB, null);
+    expect(await service(5).backupBeforeMigrations()).toBeNull();
+    expect(backupsIn()).toEqual([]);
+  });
+
+  it('fails when the backup folder is missing', async () => {
+    engine.migrations.set(DB, APP_NEWEST - 1);
+    fs.dirs.delete(DIR);
+    await expect(service(5).backupBeforeMigrations()).rejects.toThrow(
+      new BackupError('the backup folder /backups does not exist')
+    );
+  });
+
+  it('fails and leaves no partial file when the copy fails', async () => {
+    engine.migrations.set(DB, APP_NEWEST - 1);
+    engine.failBackup = true;
+    await expect(service(5).backupBeforeMigrations()).rejects.toThrow('SQLITE_FULL');
+    expect(backupsIn()).toEqual([]);
+  });
+
+  it('counts toward BACKUP_KEEP like any other backup', async () => {
+    engine.migrations.set(DB, APP_NEWEST - 1);
+    seedBackups('capital-care-20261125T120000000Z.db', 'capital-care-20261126T120000000Z-pre-restore.db');
+    await service(2).backupBeforeMigrations();
+    expect(backupsIn()).toEqual(['capital-care-20261126T120000000Z-pre-restore.db', PRE_MIGRATE]);
   });
 });
