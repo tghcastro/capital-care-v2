@@ -141,8 +141,8 @@ jobs:
             --json-schema '${{ steps.schema.outputs.json }}'
 
       # `review-override` counts only when an approver added it, never the agent's own account.
-      # The script and the approver list come from the base branch (the PR's copy only on the PR
-      # that adds them). If the events cannot be read, the label is dropped (fails closed).
+      # The script and the approver list come from the base branch (both from the PR only on the PR
+      # that adds the script). If the events cannot be read, the label is dropped (fails closed).
       - name: Keep only approval labels an approver added
         id: labels
         if: ${{ !cancelled() }}
@@ -153,13 +153,11 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
         run: |
-          for f in scripts/approval_labels.py .github/human-approval.json; do
-            if git cat-file -e "${BASE_SHA}:${f}" 2>/dev/null; then
-              git show "${BASE_SHA}:${f}" > "$RUNNER_TEMP/$(basename "$f")"
-            else
-              cp "$f" "$RUNNER_TEMP/$(basename "$f")"
-            fi
-          done
+          # Both files from the same commit: the base when it has the script, else the PR.
+          src=HEAD
+          if git cat-file -e "${BASE_SHA}:scripts/approval_labels.py" 2>/dev/null; then src="$BASE_SHA"; fi
+          git show "${src}:scripts/approval_labels.py" > "$RUNNER_TEMP/approval_labels.py"
+          git show "${src}:.github/human-approval.json" > "$RUNNER_TEMP/human-approval.json"
           events="$(gh api --paginate "repos/${REPO}/issues/${PR_NUMBER}/events" \
             --jq '.[] | select(.event == "labeled" or .event == "unlabeled") | [.event, .label.name, .actor.login] | @tsv')" \
             || events=""
