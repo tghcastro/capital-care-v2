@@ -164,6 +164,18 @@ Seen once or not yet corroborated. Tracked, not trusted.
 - evidence: plan AC 7, C20 (operations)
 - last seen: 2026-11-27T22:00:05Z
 
+### L-026 - A grep proof over a config file must match every line the criterion fixes (method, URL, body, status), not one assertion line.
+- signal: `weak_test` · recurrence: 1 feature(s) · scope: `tools/bruno` · harmful: 0
+- features: do-not-expose-internal-error-details
+- evidence: C15 (tools/bruno)
+- last seen: 2026-11-29T18:54:48Z
+
+### L-027 - Every guard a builder adds beyond the plan (length cut, depth limit, non-Error fallback) needs its own check, or it can silently break a criterion.
+- signal: `ac_gap` · recurrence: 1 feature(s) · scope: `apps/api` · harmful: 0
+- features: do-not-expose-internal-error-details
+- evidence: apps/api/src/middleware/error-handler.ts (apps/api)
+- last seen: 2026-11-29T18:54:48Z
+
 ## Quarantined (failed when applied - ignore)
 
 A confirmed lesson that recurred alongside failure. Kept for the maintainer to review.

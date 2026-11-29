@@ -3,7 +3,7 @@
   "promote_threshold": 2,
   "window_days": 45,
   "quarantine_threshold": 2,
-  "next_id": 26,
+  "next_id": 28,
   "lessons": [
     {
       "id": "L-001",
@@ -454,6 +454,42 @@
       ],
       "created": "2026-11-27T22:00:05Z",
       "last_seen": "2026-11-27T22:00:05Z"
+    },
+    {
+      "id": "L-026",
+      "key": "weak_test::a grep proof over a config file must match every line the criterion fixes method url body status not one assertion line",
+      "text": "A grep proof over a config file must match every line the criterion fixes (method, URL, body, status), not one assertion line.",
+      "signal": "weak_test",
+      "scope": "tools/bruno",
+      "status": "candidate",
+      "features": [
+        "do-not-expose-internal-error-details"
+      ],
+      "recurrence": 1,
+      "harmful": 0,
+      "evidence": [
+        "C15 (tools/bruno)"
+      ],
+      "created": "2026-11-29T18:54:48Z",
+      "last_seen": "2026-11-29T18:54:48Z"
+    },
+    {
+      "id": "L-027",
+      "key": "ac_gap::every guard a builder adds beyond the plan length cut depth limit non error fallback needs its own check or it can silently break a criterion",
+      "text": "Every guard a builder adds beyond the plan (length cut, depth limit, non-Error fallback) needs its own check, or it can silently break a criterion.",
+      "signal": "ac_gap",
+      "scope": "apps/api",
+      "status": "candidate",
+      "features": [
+        "do-not-expose-internal-error-details"
+      ],
+      "recurrence": 1,
+      "harmful": 0,
+      "evidence": [
+        "apps/api/src/middleware/error-handler.ts (apps/api)"
+      ],
+      "created": "2026-11-29T18:54:48Z",
+      "last_seen": "2026-11-29T18:54:48Z"
     }
   ]
 }
