@@ -1,0 +1,24 @@
+# Code owners: GitHub requests the owner's review on a pull request that touches these paths.
+# Keep in sync with the `paths` in .github/human-approval.json, which is what the required
+# `human-approval` check enforces (scripts/test_approval_labels.py checks that both lists match).
+# Content rules found in the diff (new library, base image, lowered coverage, ...) cannot be
+# expressed here: only human-approval catches them. See docs/operations/code-review.md.
+
+/docs/tech/                     @tghcastro
+/docs/adr/                      @tghcastro
+/docs/workflow.md               @tghcastro
+AGENTS.md                       @tghcastro
+/.github/workflows/             @tghcastro
+/.github/dependabot.yml         @tghcastro
+/.github/spec-gates-exempt.txt  @tghcastro
+/.github/human-approval.json    @tghcastro
+/.github/CODEOWNERS             @tghcastro
+/scripts/spec_gates.py          @tghcastro
+/scripts/human_approval.py      @tghcastro
+/scripts/code_review_report.py  @tghcastro
+/scripts/approval_labels.py     @tghcastro
+/.claude/                       @tghcastro
+/.githooks/                     @tghcastro
+/.nvmrc                         @tghcastro
+/.npmrc                         @tghcastro
+/.pnpmfile.cjs                  @tghcastro

@@ -11,7 +11,7 @@ Applies to humans and AI agents alike.
 
 ## Branch Protection
 
-`main` is protected by a GitHub ruleset. The rules apply to everyone, including the agent's identity: there is no bypass actor.
+`main` is protected by a GitHub ruleset. The rules apply to everyone, including the agent's [identity](#agent-identity): there is no bypass actor.
 
 - **No direct push:** a push straight to `main` is rejected. Force pushes and branch deletion are blocked.
 - **Pull request required:** every change reaches `main` through a PR. Squash merge is the only allowed merge method.
@@ -32,12 +32,22 @@ The repository setting **Allow auto-merge** is on (Settings → General → Pull
 
 Two labels clear the review gates. **Only the owner adds them; an agent never adds or removes either one** ([ADR-006](../../adr/006-human-approval-and-review-gates.md)). A new push removes both, so each one covers a single commit.
 
+GitHub enforces who: a gate label counts only when its last `labeled` event was made by a login in `approvers` in [.github/human-approval.json](../../../.github/human-approval.json) (the owner, `tghcastro`). A label added by any other account, including the agent's, is ignored ([ADR-009](../../adr/009-agent-github-identity-and-owner-only-approval-labels.md)). Work done as the owner's account (cloud sessions, see [Agent Identity](#agent-identity)) cannot be told apart, so there the rule is still policy.
+
 - `owner-approved`: the owner reviewed the protected changes that `human-approval` lists.
 - `review-override`: the owner reviewed the PR and overrides the open blocking findings of `code-review`, or reviewed it by hand while the automated review is off.
 
 How to use them: [operations/code-review.md](../../operations/code-review.md).
 
 The outcome labels `ai-review: clean`, `ai-review: fixed` and `ai-review: overridden` are set only by the `code-review` workflow, for reporting. Nobody adds or removes them by hand ([operations/code-review.md](../../operations/code-review.md#labels)).
+
+## Agent Identity
+
+The agent has its own GitHub account, `tghcastro-bot`, a collaborator with the **Write** role ([ADR-009](../../adr/009-agent-github-identity-and-owner-only-approval-labels.md)). Never give it Maintain or Admin, and never list it in `approvers` or [.github/CODEOWNERS](../../../.github/CODEOWNERS).
+
+- **Local Claude Code sessions** work as the bot. Once per clone, on the machine that runs them: `gh auth login` with the bot's token, `gh auth setup-git`, and set `git config user.name "tghcastro-bot"` and `git config user.email` to the bot's GitHub noreply address. Commits, pushes, PRs and auto-merge then run as the bot. The token stays on that machine; it is never committed or pasted into a session.
+- **Claude Code cloud sessions** reach GitHub only through the owner's linked account, so their commits and PRs are authored by the owner. The approval labels there are enforced by policy only.
+- **CODEOWNERS** lists the owner for the paths in `.github/human-approval.json`, so GitHub requests the owner's review on a bot PR. The `main` ruleset does not require code-owner review: GitHub never lets an author approve their own PR, so owner-authored PRs could not merge.
 
 ## Branch Names
 
