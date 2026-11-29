@@ -27,6 +27,8 @@ Two labels clear the review gates. **Only the owner adds them; an agent never ad
 
 How to use them: [operations/code-review.md](../../operations/code-review.md).
 
+The outcome labels `ai-review: clean`, `ai-review: fixed` and `ai-review: overridden` are set only by the `code-review` workflow, for reporting. Nobody adds or removes them by hand ([operations/code-review.md](../../operations/code-review.md#outcome-labels-reporting)).
+
 ## Branch Names
 
 - Format: `<type>/<short-description>` in lowercase kebab-case, e.g. `feat/transaction-categories`, `docs/git-definition`.

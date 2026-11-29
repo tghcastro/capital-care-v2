@@ -39,7 +39,7 @@ class Base(unittest.TestCase):
 
     def report(self, mode, result=None, previous=None, labels="", event="opened"):
         args = ["report", "--mode", mode, "--labels", labels, "--event", event, "--head-sha", "abc1234def",
-                "--body-out", self.path("body.md")]
+                "--body-out", self.path("body.md"), "--label-out", self.path("label.txt")]
         if result is not None:
             args += ["--output-file", self.path("out.json", result)]
         if previous is not None:
@@ -131,6 +131,58 @@ class TestDisabledAndLabels(Base):
 
     def test_dependabot_passes(self):
         self.assertEqual(self.report("dependabot")[0], 0)
+
+
+class TestOutcomeLabels(Base):
+    """Runs a PR through several reviews, feeding each run's state into the next like the workflow."""
+
+    def run_review(self, mode, result=None, labels="", event="synchronize"):
+        previous = getattr(self, "state", None)
+        code, body = self.report(mode, result, previous=previous if previous is not None else {}, labels=labels, event=event)
+        self.state = crr.extract_state(body)
+        with open(self.path("label.txt"), encoding="utf-8") as f:
+            return code, f.read()
+
+    def test_clean_first_pass(self):
+        self.assertEqual(self.run_review("review", result(SUGGESTION), event="opened"), (0, "ai-review: clean"))
+
+    def test_fixed_after_blocking(self):
+        self.assertEqual(self.run_review("review", result(BLOCKING), event="opened"), (1, ""))
+        code, label = self.run_review("review", result(dict(BLOCKING, status="resolved"), mode="incremental"))
+        self.assertEqual((code, label), (0, "ai-review: fixed"))
+        self.assertEqual(self.state["history"]["rounds"], 2)
+        self.assertEqual(self.state["history"]["blocking_ids"], ["F1"])
+
+    def test_fixed_survives_a_later_clean_round(self):
+        self.run_review("review", result(BLOCKING), event="opened")
+        self.run_review("review", result(dict(BLOCKING, status="resolved"), mode="incremental"))
+        self.assertEqual(self.run_review("review", result(dict(BLOCKING, status="resolved"), mode="incremental"))[1], "ai-review: fixed")
+
+    def test_overridden(self):
+        self.run_review("review", result(BLOCKING), event="opened")
+        self.assertEqual(self.run_review("labels", labels="review-override", event="labeled"), (0, "ai-review: overridden"))
+
+    def test_overridden_sticks_after_a_later_fix(self):
+        self.run_review("review", result(BLOCKING), event="opened")
+        self.run_review("labels", labels="review-override", event="labeled")
+        code, label = self.run_review("review", result(dict(BLOCKING, status="resolved"), mode="incremental"))
+        self.assertEqual((code, label), (0, "ai-review: overridden"))
+
+    def test_disabled_review_with_override_is_overridden(self):
+        self.assertEqual(self.run_review("disabled", event="opened"), (1, ""))
+        self.assertEqual(self.run_review("disabled", labels="review-override", event="labeled"), (0, "ai-review: overridden"))
+
+    def test_unneeded_override_label_does_not_count(self):
+        # The label is on the PR, but the review passes without it: still clean.
+        self.assertEqual(self.run_review("review", result(), labels="review-override", event="opened"), (0, "ai-review: clean"))
+
+    def test_dependabot_gets_no_label(self):
+        self.assertEqual(self.run_review("dependabot", event="opened"), (0, ""))
+
+    def test_history_shown_in_comment(self):
+        self.run_review("review", result(BLOCKING), event="opened")
+        with open(self.path("body.md"), encoding="utf-8") as f:
+            self.assertIn("Reviews run: 1. Blocking findings raised so far: 1.", f.read())
 
 
 class TestState(Base):

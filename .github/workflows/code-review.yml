@@ -155,7 +155,8 @@ jobs:
           set +e
           python3 scripts/code_review_report.py report --mode "$MODE" --labels "$LABELS" --event "$EVENT_ACTION" \
             --head-sha "$HEAD_SHA" --output-file "$RUNNER_TEMP/result.json" \
-            --previous-file "$RUNNER_TEMP/previous.json" --body-out "$RUNNER_TEMP/body.md"
+            --previous-file "$RUNNER_TEMP/previous.json" --body-out "$RUNNER_TEMP/body.md" \
+            --label-out "$RUNNER_TEMP/label.txt"
           code=$?
           set -e
           if [ "$MODE" != "dependabot" ]; then
@@ -164,6 +165,19 @@ jobs:
             else
               gh api -X POST "repos/${REPO}/issues/${PR_NUMBER}/comments" -F "body=@$RUNNER_TEMP/body.md" > /dev/null
             fi
+            # Outcome label for reporting: exactly one of the three on a passing PR, none on a failing one.
+            # Label changes made with GITHUB_TOKEN do not trigger workflows, so this cannot loop.
+            outcome="$(cat "$RUNNER_TEMP/label.txt" 2>/dev/null || true)"
+            for name in "ai-review: clean" "ai-review: fixed" "ai-review: overridden"; do
+              present=false
+              case ",${LABELS}," in *",${name},"*) present=true ;; esac
+              if [ "$name" = "$outcome" ] && [ "$present" = false ]; then
+                gh api -X POST "repos/${REPO}/issues/${PR_NUMBER}/labels" -f "labels[]=${name}" > /dev/null || true
+              elif [ "$name" != "$outcome" ] && [ "$present" = true ]; then
+                encoded="$(jq -rn --arg n "$name" '$n|@uri')"
+                gh api -X DELETE "repos/${REPO}/issues/${PR_NUMBER}/labels/${encoded}" > /dev/null || true
+              fi
+            done
           fi
           cat "$RUNNER_TEMP/body.md" >> "$GITHUB_STEP_SUMMARY"
           exit "$code"

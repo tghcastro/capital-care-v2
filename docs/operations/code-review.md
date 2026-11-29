@@ -66,6 +66,35 @@ updates on every run (findings table, the rules it read, the commit it reviewed)
    is it in the right section? For a base image: is the tag pinned and trusted?
 3. Add the `owner-approved` label. A new push removes it, so approve after the last push.
 
+## Outcome labels (reporting)
+
+The `code-review` workflow labels every passing PR with exactly one outcome, so you can count how
+PRs got through review. Nobody adds these by hand, agents included: the workflow sets and replaces
+them on each run, and removes them while the check is failing. Dependabot PRs get none.
+
+| Label                   | Meaning                                                                                                                                        |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ai-review: clean`      | Passed the AI review with no blocking finding ever raised.                                                                                     |
+| `ai-review: fixed`      | The AI review raised blocking findings, later commits resolved all of them, and it passed.                                                     |
+| `ai-review: overridden` | Your `review-override` was needed at some point (wrong finding, review off, or review failed). It stays even if a later push fixes everything. |
+
+The history behind them (reviews run, blocking findings raised, override used) is kept in the
+summary comment, and the comment shows it ("Reviews run: 2. Blocking findings raised so far: 1.").
+
+`ai-review: fixed` means fixed by later commits. Until the agent has its own GitHub identity
+(CAP-42), every push comes from your account, so the label cannot tell an agent's fix from yours.
+
+**No human involvement at all** means a clean or fixed review and no protected change. Search on
+GitHub:
+
+```
+is:pr is:merged label:"ai-review: clean" -label:owner-approved
+is:pr is:merged label:"ai-review: fixed" -label:owner-approved
+```
+
+`owner-approved` stays on a merged PR (a push only removes it before your approval), so it marks
+the PRs where you approved a protected change.
+
 ## Turning the automated review off and on
 
 The switch is the repository variable `AUTO_REVIEW`. It is a setting, not a file: no PR is needed,
@@ -105,7 +134,9 @@ One-time steps, done by the owner:
    secret when it expires.
 2. **GitHub App:** the Claude GitHub App must be installed on the repository (it posts the inline
    comments).
-3. **Labels:** create `owner-approved` and `review-override` (Issues → Labels).
+3. **Labels:** create `owner-approved` and `review-override`, plus the outcome labels
+   `ai-review: clean`, `ai-review: fixed` and `ai-review: overridden` (Issues → Labels). The
+   workflow would create missing outcome labels itself, but without a description or color.
 4. **Required checks:** add `code-review` and `human-approval` to the `main` ruleset
    ([git.md](../tech/definitions/git.md#branch-protection)).
 

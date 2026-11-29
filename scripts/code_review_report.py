@@ -11,13 +11,21 @@ Subcommands:
   state   --comment-file F --out F       read the previous summary comment, write its state JSON
                                          (prints `last_sha=<sha>` and `last_status=<status>`)
   report  --mode M --labels L --event E --head-sha S --body-out F
-          [--output-file F] [--previous-file F]
-                                         write the new comment body; exit 0 pass, 1 fail
+          [--output-file F] [--previous-file F] [--label-out F]
+                                         write the new comment body and the outcome label;
+                                         exit 0 pass, 1 fail
 
 Modes: review (a fresh result in --output-file), disabled (AUTO_REVIEW=off), labels (only labels
 changed: re-judge the previous state), dependabot (pass without review).
 
 On a `synchronize` event the override label does not count: an override covers one commit only.
+
+Outcome labels (set by the workflow, one per passing PR, for reporting):
+  ai-review: clean       passed with no blocking finding ever raised
+  ai-review: fixed       blocking findings were raised, later commits resolved all of them
+  ai-review: overridden  the owner's review-override was needed at some point
+The history behind them (reviews run, blocking IDs ever raised, override ever used) is kept in the
+summary comment's state, so it survives findings being resolved.
 Standard library only.
 """
 
@@ -31,6 +39,10 @@ import sys
 MARKER = "pr-review:v1"
 MARKER_RE = re.compile(r"<!-- " + re.escape(MARKER) + r" ([A-Za-z0-9+/=]+) -->")
 OVERRIDE_LABEL = "review-override"
+LABEL_CLEAN = "ai-review: clean"
+LABEL_FIXED = "ai-review: fixed"
+LABEL_OVERRIDDEN = "ai-review: overridden"
+OUTCOME_LABELS = (LABEL_CLEAN, LABEL_FIXED, LABEL_OVERRIDDEN)
 HOWTO = "docs/operations/code-review.md"
 
 
@@ -83,23 +95,52 @@ def carry_forward(previous, findings):
     return findings + kept
 
 
+def previous_history(previous):
+    """The PR's review history so far: reviews run, blocking finding IDs ever raised, override ever used."""
+    h = (previous or {}).get("history") or {}
+    return {
+        "rounds": int(h.get("rounds", 0)),
+        "blocking_ids": sorted(set(h.get("blocking_ids", []))),
+        "overridden": bool(h.get("overridden", False)),
+    }
+
+
 def build_state(mode, result, previous, head_sha):
+    history = previous_history(previous)
     if mode == "disabled":
-        return {"status": "disabled", "reviewed_sha": head_sha, "findings": [], "rules_read": []}
+        return {"status": "disabled", "reviewed_sha": head_sha, "findings": [], "rules_read": [], "history": history}
     if mode == "dependabot":
-        return {"status": "skipped", "reviewed_sha": head_sha, "findings": [], "rules_read": []}
+        return {"status": "skipped", "reviewed_sha": head_sha, "findings": [], "rules_read": [], "history": history}
     if mode == "labels":
-        return previous or {"status": "none", "reviewed_sha": "", "findings": [], "rules_read": []}
+        if previous and previous.get("status"):
+            return dict(previous, history=history)
+        return {"status": "none", "reviewed_sha": "", "findings": [], "rules_read": [], "history": history}
     if not valid_result(result):
-        return {"status": "failed", "reviewed_sha": head_sha, "findings": [], "rules_read": []}
+        return {"status": "failed", "reviewed_sha": head_sha, "findings": [], "rules_read": [], "history": history}
     findings = carry_forward(previous if (previous or {}).get("status") == "reviewed" else None, result["findings"])
+    blocking = {f.get("id") for f in findings if f.get("severity") == "blocking"}
+    history["rounds"] += 1
+    history["blocking_ids"] = sorted(set(history["blocking_ids"]) | blocking)
     return {
         "status": "reviewed",
         "reviewed_sha": result.get("reviewed_sha") or head_sha,
         "review_mode": result.get("mode", "full"),
         "findings": findings,
         "rules_read": result.get("rules_read", []),
+        "history": history,
     }
+
+
+def outcome_label(state, passes):
+    """The one outcome label a passing PR carries, or None (failing, or a Dependabot PR)."""
+    if not passes or state.get("status") == "skipped":
+        return None
+    history = state.get("history") or {}
+    if history.get("overridden"):
+        return LABEL_OVERRIDDEN
+    if history.get("blocking_ids"):
+        return LABEL_FIXED
+    return LABEL_CLEAN
 
 
 def verdict(state, overridden):
@@ -134,6 +175,9 @@ def render(state, passes, headline):
     if state.get("status") == "reviewed":
         sha = state.get("reviewed_sha", "")[:7]
         lines.append(f"Reviewed commit `{sha}` ({state.get('review_mode', 'full')} review).")
+        h = state.get("history") or {}
+        if h.get("rounds"):
+            lines.append(f"Reviews run: {h['rounds']}. Blocking findings raised so far: {len(h.get('blocking_ids', []))}.")
         if state.get("rules_read"):
             lines.append("Rules read: " + ", ".join(f"`{r}`" for r in state["rules_read"]) + ".")
         findings = state.get("findings", [])
@@ -174,9 +218,16 @@ def cmd_report(args):
     previous = load_json(args.previous_file) or None
     state = build_state(args.mode, load_json(args.output_file), previous, args.head_sha)
     passes, headline = verdict(state, overridden)
+    if passes and not verdict(state, False)[0]:
+        state["history"]["overridden"] = True  # it passes only because of the owner's label
+    label = outcome_label(state, passes)
     with open(args.body_out, "w", encoding="utf-8") as f:
         f.write(render(state, passes, headline))
+    if args.label_out:
+        with open(args.label_out, "w", encoding="utf-8") as f:
+            f.write(label or "")
     print(f"code-review: {'PASS' if passes else 'FAIL'} ({headline})")
+    print(f"outcome label: {label or '(none)'}")
     if not passes:
         print(f"::error::code-review: {headline}")
     return 0 if passes else 1
@@ -196,6 +247,7 @@ def main(argv=None):
     r.add_argument("--output-file", default="")
     r.add_argument("--previous-file", default="")
     r.add_argument("--body-out", required=True)
+    r.add_argument("--label-out", default="", help="file that receives the outcome label (empty when none)")
     args = p.parse_args(argv)
     return cmd_state(args) if args.cmd == "state" else cmd_report(args)
 
