@@ -270,10 +270,19 @@ could merge. Use `AUTO_REVIEW` instead.
 
 One-time steps, done by the owner:
 
-1. **Token:** run `claude setup-token` locally and save the result as the repository secret
-   `CLAUDE_CODE_OAUTH_TOKEN` (Settings → Secrets and variables → Actions → Secrets). Reviews then
-   use your Claude subscription limits, shared with your own sessions. Re-run it and update the
-   secret when it expires.
+1. **Token:** create a token for your personal Claude subscription and save it as the repository
+   secret `CLAUDE_CODE_OAUTH_TOKEN` (Settings → Secrets and variables → Actions → Secrets). Reviews
+   then use your subscription limits, shared with your own sessions, at no extra cost. Without a
+   computer of your own, use a GitHub Codespace:
+   1. On the repository page: **Code** → **Codespaces** → **Create codespace on main**.
+   2. In its terminal: `npm install -g @anthropic-ai/claude-code`, then `claude setup-token`.
+   3. Open the link it prints, sign in with your **personal** Claude account, approve, and paste
+      the code back into the terminal. It prints the token.
+   4. Save the token as the secret, then delete the Codespace (Code → Codespaces → ⋯ → Delete).
+
+   Repeat these steps when the token expires: reviews then show "did not finish" until the secret
+   is updated.
+
 2. **GitHub App:** the Claude GitHub App must be installed on the repository (it posts the inline
    comments).
 3. **Labels:** create the five labels from [Labels](#labels), with their descriptions (Issues →
