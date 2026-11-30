@@ -86,7 +86,10 @@ The workflow's first step fails, naming the missing secret, until all three are 
   run: if a third arrives while one waits, the waiting one is cancelled. Start it again by hand.
 - **Who can start it:** only a login listed in `approvers` in
   [`.github/human-approval.json`](../../.github/human-approval.json): the one who merges the PRD, or
-  who starts the run by hand.
+  who starts the run by hand. The run started after a merge is started by `github-actions[bot]`;
+  it checks the merger it was given instead, and trusts that login only from `github-actions[bot]`.
+  Typing a login in **merged_by** on a manual run changes nothing: the person who starts it must be
+  an approver.
 
 ## What starts a run on a merge
 
@@ -99,5 +102,14 @@ changed, a run starts only when:
    typo in an approved PRD starts nothing;
 3. it names one issue: the only `CAP-n` in the file, else the only one on its `- Decision:` line.
 
-Anything else starts nothing, and the `resolve` job's log says why for each file. Two PRDs approved
-by one push run one after the other. The agent checks the PRD status again when it starts.
+Anything else starts nothing, and the `resolve` job's log says why for each file. The agent checks
+the PRD status again when it starts.
+
+The agent does not run in that push run: the Claude Code action does not accept a `push` event
+(CAP-44). Instead, the `resolve` job starts the Ship workflow again by `workflow_dispatch`, once for
+the whole push, with the approved issue codes, their PRD paths and the login that merged
+(`issue`, `prd` and `merged_by` inputs). That second run, shown in the Actions tab as started by
+`github-actions[bot]`, runs the agent; the push run only lists the PRDs and starts it. Two PRDs
+approved by one push are two jobs of that one run, and they run one after the other.
+
+On a manual run, leave **prd** and **merged_by** empty.

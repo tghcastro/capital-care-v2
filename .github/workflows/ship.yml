@@ -2,12 +2,18 @@
 # Claude Code plans, builds, verifies, opens the pull request and turns on auto-merge, acting as the
 # agent's own account `tghcastro-bot` through its token. See docs/operations/ship.md and ADR-010.
 #
-# Started in two ways (CAP-39):
+# Started in two ways (CAP-39, CAP-44):
 # - on a push to main that approves a PRD: the merge of the PRD pull request is the approval. The
 #   `resolve` job (scripts/ship_trigger.py) finds each .prd/*.md the push made approved and its CAP-n,
-#   and logs why any other change under .prd/ starts nothing;
+#   and logs why any other change under .prd/ starts nothing. The agent does not run in this push
+#   run: claude-code-action rejects the `push` event. Instead `resolve` starts this workflow again
+#   by `workflow_dispatch` (with GITHUB_TOKEN), once per push, with the approved issues, their PRDs
+#   and the login that merged (`merged_by`). That dispatched run, started by github-actions[bot],
+#   runs the agent;
 # - by hand (Actions tab -> Ship -> Run workflow) with the issue code, to resume after a stop.
-# Either way only an approver listed in .github/human-approval.json starts a run.
+# Either way only an approver listed in .github/human-approval.json starts a run: the merger when
+# the run was dispatched by this workflow (actor github-actions[bot]), else the person who started
+# it. `merged_by` is trusted only from github-actions[bot], so setting it by hand gets past nothing.
 #
 # Secrets: AGENT_GITHUB_TOKEN (the bot's fine-grained token), LINEAR_API_KEY (stop messages and the
 # run summary on the issue), CLAUDE_CODE_OAUTH_TOKEN (shared with code-review).
@@ -21,9 +27,19 @@ on:
   workflow_dispatch:
     inputs:
       issue:
-        description: 'Linear issue code, e.g. CAP-42 (its PRD must be confirmed and on main)'
+        description: 'Linear issue code, e.g. CAP-42 (its PRD must be confirmed and on main). Several codes separated by spaces run one after the other'
         required: true
         type: string
+      prd:
+        description: 'Set by a PRD merge: the PRD path of each issue, in the same order. Leave empty'
+        required: false
+        type: string
+        default: ''
+      merged_by:
+        description: 'Set by a PRD merge: who merged the PRD. Leave empty (ignored on a run started by hand)'
+        required: false
+        type: string
+        default: ''
       release:
         description: 'Cut a release after the merge (the release policy RP-1 still applies)'
         required: false
@@ -37,11 +53,16 @@ env:
   PYTHONDONTWRITEBYTECODE: '1'
 
 jobs:
-  # Which issues this run ships: the input of a manual run, or the PRDs a push to main approved.
+  # Which issues this run ships: the inputs of a dispatched run (by hand or after a merge). On a
+  # push to main, it finds the PRDs the push approved and starts one dispatched run for them; the
+  # push run itself ships nothing.
   resolve:
     name: resolve
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write # start the dispatched run after a PRD merge
     outputs:
       runs: ${{ steps.runs.outputs.runs }}
     steps:
@@ -58,20 +79,49 @@ jobs:
           AFTER: ${{ github.sha }}
           ACTOR: ${{ github.actor }}
           ISSUE: ${{ inputs.issue }}
+          PRD: ${{ inputs.prd }}
           RELEASE: ${{ inputs.release && 'true' || 'false' }}
         run: |
           if [ "$EVENT" = "push" ]; then
-            runs="$(python3 scripts/ship_trigger.py --before "$BEFORE" --after "$AFTER" --actor "$ACTOR")"
-          else
-            runs="$(jq -cn --arg issue "$ISSUE" --argjson release "$RELEASE" '[{issue: $issue, prd: "", release: $release}]')"
+            approved="$(python3 scripts/ship_trigger.py --before "$BEFORE" --after "$AFTER" --actor "$ACTOR")"
+            echo "Approved by this push: $approved"
+            echo "approved=$approved" >> "$GITHUB_OUTPUT"
+            echo "runs=[]" >> "$GITHUB_OUTPUT" # the dispatched run ships them
+            exit 0
           fi
+          # One entry per issue code; the PRD paths, when given, pair with the codes by position.
+          runs="$(jq -cn --arg issues "$ISSUE" --arg prds "$PRD" --argjson release "$RELEASE" '
+            ($issues | [splits("\\s+")] | map(select(. != ""))) as $i
+            | ($prds | [splits("\\s+")] | map(select(. != ""))) as $p
+            | if ($i | length) == 0 then error("no issue code given")
+              elif ($p | length) > 0 and ($p | length) != ($i | length) then
+                error("\($i | length) issue codes but \($p | length) PRD paths")
+              else [range(0; $i | length) as $k | {issue: $i[$k], prd: ($p[$k] // ""), release: $release}]
+              end')" || { echo "::error::The issue and prd inputs do not match: see the line above."; exit 1; }
           echo "Runs to start: $runs"
           echo "runs=$runs" >> "$GITHUB_OUTPUT"
+
+      # claude-code-action does not accept the `push` event, so the agent runs in a new run of this
+      # workflow, started by `workflow_dispatch`. One run for all the PRDs of the push: its matrix
+      # runs them one after the other (GitHub keeps only one waiting run per concurrency group, so
+      # one run per PRD could cancel each other). A dispatch made with GITHUB_TOKEN starts a run.
+      - name: Start the Ship run for the approved PRDs
+        if: ${{ github.event_name == 'push' && steps.runs.outputs.approved != '[]' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APPROVED: ${{ steps.runs.outputs.approved }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          issues="$(jq -r 'map(.issue) | join(" ")' <<< "$APPROVED")"
+          prds="$(jq -r 'map(.prd) | join(" ")' <<< "$APPROVED")"
+          gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/workflows/ship.yml/dispatches" \
+            -f ref=main -f "inputs[issue]=${issues}" -f "inputs[prd]=${prds}" -f "inputs[merged_by]=${ACTOR}"
+          echo "::notice::Started a Ship run for ${issues}, merged by ${ACTOR}. See the runs of the Ship workflow started by github-actions[bot]."
 
   ship:
     name: ship ${{ matrix.run.issue }}
     needs: resolve
-    if: ${{ needs.resolve.outputs.runs != '[]' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && needs.resolve.outputs.runs != '[]' }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     strategy:
@@ -91,9 +141,12 @@ jobs:
           persist-credentials: false # claude-code-action sets up git with the bot's token
 
       - name: Check the input, the caller and the secrets
+        id: caller
         env:
           ISSUE: ${{ matrix.run.issue }}
+          PRD: ${{ matrix.run.prd }}
           ACTOR: ${{ github.actor }}
+          MERGED_BY: ${{ inputs.merged_by }}
           HAS_AGENT_TOKEN: ${{ secrets.AGENT_GITHUB_TOKEN != '' }}
           HAS_LINEAR_KEY: ${{ secrets.LINEAR_API_KEY != '' }}
           HAS_CLAUDE_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
@@ -102,10 +155,28 @@ jobs:
           if ! printf '%s' "$ISSUE" | grep -Eq '^CAP-[1-9][0-9]*$'; then
             echo "::error::'$ISSUE' is not an issue code like CAP-42."; fail=1
           fi
-          if ! jq -e --arg a "$ACTOR" '.approvers | map(ascii_downcase) | index($a | ascii_downcase)' \
-            .github/human-approval.json > /dev/null; then
-            echo "::error::$ACTOR is not an approver in .github/human-approval.json: only an approver starts a run."; fail=1
+          if [ -n "$PRD" ] && ! printf '%s' "$PRD" | grep -Eq '^\.prd/[A-Za-z0-9._-]+\.md$'; then
+            echo "::error::'$PRD' is not a PRD path like .prd/<slug>.md."; fail=1
           fi
+          # Who started the run: the merger when this workflow dispatched it after a PRD merge
+          # (only github-actions[bot] can pass merged_by on), else the person who started it.
+          if [ "$ACTOR" = "github-actions[bot]" ]; then
+            starter="$MERGED_BY"; via="merge"
+            if [ -z "$starter" ]; then
+              echo "::error::This run was started by github-actions[bot] without the login that merged the PRD."; fail=1
+            fi
+          else
+            starter="$ACTOR"; via="hand"
+            if [ -n "$MERGED_BY" ]; then
+              echo "::notice::The merged_by input ($MERGED_BY) is ignored: $ACTOR started this run by hand."
+            fi
+          fi
+          if [ -n "$starter" ] && ! jq -e --arg a "$starter" '.approvers | map(ascii_downcase) | index($a | ascii_downcase)' \
+            .github/human-approval.json > /dev/null; then
+            echo "::error::$starter is not an approver in .github/human-approval.json: only an approver starts a run."; fail=1
+          fi
+          echo "started_by=$starter" >> "$GITHUB_OUTPUT"
+          echo "via=$via" >> "$GITHUB_OUTPUT"
           for pair in "AGENT_GITHUB_TOKEN:$HAS_AGENT_TOKEN" "LINEAR_API_KEY:$HAS_LINEAR_KEY" \
             "CLAUDE_CODE_OAUTH_TOKEN:$HAS_CLAUDE_TOKEN"; do
             if [ "${pair#*:}" != "true" ]; then
@@ -134,14 +205,14 @@ jobs:
           LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}
           ISSUE: ${{ matrix.run.issue }}
           PRD: ${{ matrix.run.prd }}
-          EVENT: ${{ github.event_name }}
-          ACTOR: ${{ github.actor }}
+          VIA: ${{ steps.caller.outputs.via }}
+          STARTED_BY: ${{ steps.caller.outputs.started_by }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          if [ "$EVENT" = "push" ]; then
-            how="the merge of the approved PRD ${PRD} into main, by ${ACTOR}"
+          if [ "$VIA" = "merge" ]; then
+            how="the merge of the approved PRD ${PRD:-of the issue} into main, by ${STARTED_BY}"
           else
-            how="${ACTOR}, by hand"
+            how="${STARTED_BY}, by hand"
           fi
           printf 'Ship run started on %s\n\nStarted by: %s\nRun: %s\n' "$ISSUE" "$how" "$RUN_URL" \
             > "$RUNNER_TEMP/start-comment.md"
