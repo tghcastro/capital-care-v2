@@ -5,6 +5,7 @@ import { branchIds, flattenTree } from '../features/category/categoryTree';
 import { FilterPanel, type PanelValues } from '../features/ledger/FilterPanel';
 import { groupByDay, NONE } from '../features/transaction/ledgerView';
 import { QuickAdd } from '../features/transaction/QuickAdd';
+import { SettleAmount } from '../features/transaction/SettleAmount';
 import { api, CURRENT_USER } from '../lib/api';
 import { groupTitle, monthOf, shiftMonth } from '../lib/dates';
 import { formatAmount } from '../lib/money';
@@ -46,6 +47,8 @@ export function TransactionsPage() {
   const [categoryFilter, setCategoryFilter] = useState<ReadonlySet<string>>(new Set());
   const [accountFilter, setAccountFilter] = useState<ReadonlySet<string>>(new Set());
   const [settleError, setSettleError] = useState<string | null>(null);
+  /** The occurrence whose settled amount is being entered, as `<transactionId>-<date>`. */
+  const [entering, setEntering] = useState<string | null>(null);
 
   const filters = useMemo(
     () => ({ categoryIds: apiIds(categoryFilter), accountIds: apiIds(accountFilter) }),
@@ -65,9 +68,10 @@ export function TransactionsPage() {
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['transactions'] });
 
   const settle = useMutation({
-    mutationFn: (o: { id: string; date: string; settled: boolean }) =>
-      o.settled ? api.unsettle(o.id, o.date) : api.settle(o.id, o.date),
+    mutationFn: (o: { id: string; date: string; settled: boolean; amount?: string }) =>
+      o.settled ? api.unsettle(o.id, o.date) : api.settle(o.id, o.date, o.amount),
     onMutate: () => setSettleError(null),
+    onSuccess: () => setEntering(null),
     onError: (error) => setSettleError(errorText(error)),
     onSettled: refresh,
   });
@@ -307,6 +311,18 @@ export function TransactionsPage() {
                           >
                             <span aria-hidden="true">{item.status === 'settled' ? '✔' : '○'}</span>
                           </button>
+                          {item.status === 'forecast' ? (
+                            <button
+                              type="button"
+                              aria-label="Settle with a different amount"
+                              title="Settle with a different amount"
+                              aria-expanded={entering === `${item.transactionId}-${item.date}`}
+                              onClick={() => setEntering(`${item.transactionId}-${item.date}`)}
+                              className="rounded-full px-2 text-sm font-bold text-muted hover:text-primary"
+                            >
+                              <span aria-hidden="true">±</span>
+                            </button>
+                          ) : null}
                           <p
                             className={`ml-auto text-right text-sm font-bold sm:w-28 ${
                               item.type === 'receipt' ? 'text-primary' : 'text-ink'
@@ -315,6 +331,22 @@ export function TransactionsPage() {
                             {item.type === 'receipt' ? '+' : '-'}
                             {formatAmount(item.amount)}
                           </p>
+                          {item.status === 'forecast' &&
+                          entering === `${item.transactionId}-${item.date}` ? (
+                            <SettleAmount
+                              forecast={item.amount}
+                              pending={settle.isPending}
+                              onCancel={() => setEntering(null)}
+                              onConfirm={(amount) =>
+                                settle.mutate({
+                                  id: item.transactionId,
+                                  date: item.date,
+                                  settled: false,
+                                  amount,
+                                })
+                              }
+                            />
+                          ) : null}
                         </li>
                       ))}
                     </ul>
