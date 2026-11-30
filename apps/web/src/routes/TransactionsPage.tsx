@@ -71,7 +71,6 @@ export function TransactionsPage() {
     mutationFn: (o: { id: string; date: string; settled: boolean; amount?: string }) =>
       o.settled ? api.unsettle(o.id, o.date) : api.settle(o.id, o.date, o.amount),
     onMutate: () => setSettleError(null),
-    onSuccess: () => setEntering(null),
     onError: (error) => setSettleError(errorText(error)),
     onSettled: refresh,
   });
@@ -338,12 +337,15 @@ export function TransactionsPage() {
                               pending={settle.isPending}
                               onCancel={() => setEntering(null)}
                               onConfirm={(amount) =>
-                                settle.mutate({
-                                  id: item.transactionId,
-                                  date: item.date,
-                                  settled: false,
-                                  amount,
-                                })
+                                settle.mutate(
+                                  {
+                                    id: item.transactionId,
+                                    date: item.date,
+                                    settled: false,
+                                    amount,
+                                  },
+                                  { onSuccess: () => setEntering(null) }
+                                )
                               }
                             />
                           ) : null}

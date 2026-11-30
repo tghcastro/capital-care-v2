@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { server } from '../../mocks/server';
+import type { Occurrence } from '@capital-care/shared';
 import { mockApi, occ, renderPage } from './testkit';
 
 beforeEach(() => {
@@ -522,5 +523,60 @@ describe('TransactionsPage settle with a different amount', () => {
     expect(
       within(open).getByRole('button', { name: 'Settle with a different amount' })
     ).toBeInTheDocument();
+  });
+
+  it('SD15 settling another row keeps the open entry and its typed amount', async () => {
+    const api = mockApi({
+      occurrences: [
+        occ({ transactionId: 't1', description: 'Electricity', amount: '60' }),
+        occ({ transactionId: 't2', description: 'Water', amount: '30' }),
+      ],
+    });
+    server.use(
+      http.put('/transactions/t2/occurrences/2026-11-16/settlement', () => {
+        api.occurrences = [
+          api.occurrences[0] as Occurrence,
+          occ({ transactionId: 't2', description: 'Water', amount: '30', status: 'settled' }),
+        ];
+        return HttpResponse.json({});
+      })
+    );
+    renderPage();
+    const electricity = (await screen.findByText('Electricity')).closest('li') as HTMLElement;
+    const water = screen.getByText('Water').closest('li') as HTMLElement;
+    await user().click(
+      within(electricity).getByRole('button', { name: 'Settle with a different amount' })
+    );
+    const field = screen.getByLabelText('Settled amount');
+    await user().clear(field);
+    await user().type(field, '72.35');
+    await user().click(within(water).getByRole('button', { name: 'Mark as settled' }));
+    expect(
+      await within(water).findByRole('button', { name: 'Mark as unsettled' })
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText('Settled amount')).toHaveValue('72.35');
+  });
+
+  it('SD16 Confirm sends one settle request while the first is pending', async () => {
+    mockApi({ occurrences: [occ({ amount: '60' })] });
+    let puts = 0;
+    let answer: () => void = () => undefined;
+    server.use(
+      http.put(PATH, async () => {
+        puts += 1;
+        await new Promise<void>((resolve) => (answer = resolve));
+        return HttpResponse.json({});
+      })
+    );
+    renderPage();
+    await openEntry();
+    const confirm = screen.getByRole('button', { name: 'Confirm' });
+    await user().click(confirm);
+    await waitFor(() => expect(puts).toBe(1));
+    await user().click(confirm);
+    expect(confirm).toBeDisabled();
+    answer();
+    await waitFor(() => expect(screen.queryByLabelText('Settled amount')).toBeNull());
+    expect(puts).toBe(1);
   });
 });

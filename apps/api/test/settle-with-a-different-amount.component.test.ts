@@ -135,6 +135,16 @@ describe('Settle with a different amount', () => {
     expect(await only('2026-12')).toMatchObject({ amount: '999999999999.9999', status: 'settled' });
   });
 
+  it.each([
+    ['the JSON number 72.35', 72.35],
+    ['"abc"', 'abc'],
+    ['"72,35"', '72,35'],
+  ])('SD14 rejects amount %s with 400 and keeps the forecast', async (_label, amount) => {
+    const response = await call('PUT', settlement(), { amount });
+    expect(response.status).toBe(400);
+    expect(await only('2026-12')).toMatchObject({ amount: '60', status: 'forecast' });
+  });
+
   it('SD13 a settlement with no amount uses the forecast amount', async () => {
     expect((await call('PUT', settlement(), {})).status).toBe(200);
     expect(await only('2026-12')).toMatchObject({ amount: '60', status: 'settled' });
