@@ -47,6 +47,7 @@ Unchanged: normal transactions and their rules; how categories and accounts are 
 | Month list | Each side is shown clearly as a transfer and names the other account. | For example, in Bank "Transfer to Cash", and in Cash "Transfer from Bank" |
 | Summary without filters | Transfers count in no total: Total received and Total debits leave them out. The running balance, Monthly net total and Final available balance do not change, because the two sides cancel out. | Totals that show only real receipts and debits |
 | Summary with an account filter | Each side in the selected accounts counts like a normal entry of its type: the source side in Total debits and the destination side in Total received. The account's running balance, Monthly net total and Final available balance include it and carry over between months. | The account's balance going down (source) or up (destination) by the transfer amount |
+| Account filter that selects both accounts of a transfer | Both sides count as their type: the source side in Total debits and the destination side in Total received. The Monthly net total and Final available balance do not change, because the two sides cancel out. | The transfer amount in both Total received and Total debits |
 | Category filter | A transfer appears under its category like any transaction, following the existing category filter rules. | The transfer's sides listed under its category |
 | Settle a transfer | Both sides are settled together. The owner cannot settle one side alone. | Both sides shown as SETTLED |
 | Settle a transfer with a different amount | The real amount applies to both sides of that occurrence, so they stay equal. Other occurrences keep the forecast. | The real amount on both sides in that month |
@@ -114,6 +115,14 @@ Feature: Transfers between accounts
       And the Total debits is "500.00"
       And the Final available balance is "-300.00"
 
+    Scenario: Selecting both accounts counts each side as its type
+      Given I filter by accounts "Bank" and "Cash"
+      When I view "March 2027"
+      Then the Total received is "3,200.00"
+      And the Total debits is "700.00"
+      And the Monthly net total is "2,500.00"
+      And the Final available balance is "2,500.00"
+
   Rule: Every change applies to both sides
 
     Scenario: Settling with a different amount settles both sides at that amount
@@ -130,7 +139,3 @@ Feature: Transfers between accounts
       When I create a transfer from "Bank" to "Bank"
       Then it is refused with a message that the two accounts must be different
 ```
-
-## Open questions
-
-1. Account filter that selects both accounts of a transfer - default taken: each side counts as its type, so the transfer adds the same amount to Total received and Total debits and the net does not change.
