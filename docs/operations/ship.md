@@ -109,7 +109,8 @@ The agent does not run in that push run: the Claude Code action does not accept 
 (CAP-44). Instead, the `resolve` job starts the Ship workflow again by `workflow_dispatch`, once for
 the whole push, with the approved issue codes, their PRD paths and the login that merged
 (`issue`, `prd` and `merged_by` inputs). That second run, shown in the Actions tab as started by
-`github-actions[bot]`, runs the agent; the push run only lists the PRDs and starts it. Two PRDs
+`github-actions[bot]`, runs the agent; the push run only lists the PRDs and starts it. The Claude
+Code action refuses bot actors by default, so the workflow allows that one bot (`allowed_bots`). Two PRDs
 approved by one push are two jobs of that one run, and they run one after the other.
 
 On a manual run, leave **prd** and **merged_by** empty.
