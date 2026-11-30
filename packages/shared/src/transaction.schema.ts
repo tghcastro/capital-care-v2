@@ -75,3 +75,6 @@ export const createTransactionSchema = z
   });
 
 export type CreateTransactionInput = z.infer<typeof createTransactionSchema>;
+
+/** Request body for settling an occurrence: the amount actually paid or received, if not the forecast. */
+export const settleSchema = z.object({ amount: amountSchema.optional() });

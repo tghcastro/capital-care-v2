@@ -176,6 +176,24 @@ Seen once or not yet corroborated. Tracked, not trusted.
 - evidence: apps/api/src/middleware/error-handler.ts (apps/api)
 - last seen: 2026-11-29T18:54:48Z
 
+### L-028 - When a criterion names a class of invalid input (not a string, not a decimal), test at least one member of that class, not only boundary values of the valid shape.
+- signal: `weak_test` · recurrence: 1 feature(s) · scope: `api-validation` · harmful: 0
+- features: settle-with-a-different-amount
+- evidence: C12 (api-validation)
+- last seen: 2026-11-30T21:51:19Z
+
+### L-029 - A callback on a mutation shared by several rows must not reset another row's UI state; attach per-gesture effects to that gesture's own mutate call and test two rows at once.
+- signal: `ac_gap` · recurrence: 1 feature(s) · scope: `web` · harmful: 0
+- features: settle-with-a-different-amount
+- evidence: C15 (web)
+- last seen: 2026-11-30T21:51:19Z
+
+### L-030 - A submit button disabled while its request is pending is a rule: prove it with a held-open mock and a second click that sends nothing.
+- signal: `ac_gap` · recurrence: 1 feature(s) · scope: `web` · harmful: 0
+- features: settle-with-a-different-amount
+- evidence: C16 (web)
+- last seen: 2026-11-30T21:51:19Z
+
 ## Quarantined (failed when applied - ignore)
 
 A confirmed lesson that recurred alongside failure. Kept for the maintainer to review.
