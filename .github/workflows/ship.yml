@@ -233,6 +233,7 @@ jobs:
           github_token: ${{ secrets.AGENT_GITHUB_TOKEN }}
           bot_name: tghcastro-bot
           bot_id: ${{ steps.bot.outputs.id }}
+          allowed_bots: github-actions
           prompt: |
             Use the ship skill (.claude/skills/ship/SKILL.md) for ${{ matrix.run.issue }}.
 
