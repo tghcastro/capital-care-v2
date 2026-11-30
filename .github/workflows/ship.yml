@@ -233,10 +233,6 @@ jobs:
           github_token: ${{ secrets.AGENT_GITHUB_TOKEN }}
           bot_name: tghcastro-bot
           bot_id: ${{ steps.bot.outputs.id }}
-          # The run started after a PRD merge has github-actions[bot] as its actor, and the action
-          # refuses bot actors by default. Allow only that bot: only a workflow of this repository
-          # can start a run as it, and the caller check above still requires the merger to be an
-          # approver.
           allowed_bots: github-actions
           prompt: |
             Use the ship skill (.claude/skills/ship/SKILL.md) for ${{ matrix.run.issue }}.
