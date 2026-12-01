@@ -1,0 +1,65 @@
+# Ship trigger: on a push to main that approves a PRD, start the Ship workflow (ship.yml) for it.
+# The merge of the PRD pull request is the approval (CAP-39). scripts/ship_trigger.py finds each
+# .prd/*.md the push made approved and its CAP-n, and logs why any other change under .prd/ starts
+# nothing: when a merge starts no Ship run, this workflow's log says why.
+#
+# The agent cannot run here: claude-code-action rejects the `push` event (CAP-44). So this workflow
+# starts one Ship run by `workflow_dispatch` (with GITHUB_TOKEN, which does start runs) for all the
+# PRDs of the push, passing their issue codes, their PRD paths and the login that pushed
+# (`merged_by`). One run, not one per PRD: its matrix runs them one after the other, while GitHub
+# keeps only one waiting run per concurrency group. See docs/operations/ship.md.
+
+name: Ship trigger
+run-name: Find approved PRDs (push by ${{ github.actor }})
+
+on:
+  push:
+    branches: [main]
+    paths: ['.prd/**']
+
+permissions:
+  contents: read
+  actions: write # start the Ship run
+
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+
+jobs:
+  trigger:
+    name: trigger
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the diff from the commit before the push
+          persist-credentials: false
+
+      - name: Find the PRDs this push approved
+        id: approved
+        env:
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          approved="$(python3 scripts/ship_trigger.py --before "$BEFORE" --after "$AFTER" --actor "$ACTOR")"
+          echo "Approved by this push: $approved"
+          echo "approved=$approved" >> "$GITHUB_OUTPUT"
+          if [ "$approved" = "[]" ]; then
+            echo "### No Ship run started: see the notices of this run for why" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Start the Ship run
+        if: ${{ steps.approved.outputs.approved != '[]' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APPROVED: ${{ steps.approved.outputs.approved }}
+          ACTOR: ${{ github.actor }}
+          SHIP_RUNS: ${{ github.server_url }}/${{ github.repository }}/actions/workflows/ship.yml
+        run: |
+          issues="$(jq -r 'map(.issue) | join(" ")' <<< "$APPROVED")"
+          prds="$(jq -r 'map(.prd) | join(" ")' <<< "$APPROVED")"
+          gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/workflows/ship.yml/dispatches" \
+            -f ref=main -f "inputs[issue]=${issues}" -f "inputs[prd]=${prds}" -f "inputs[merged_by]=${ACTOR}"
+          echo "::notice::Started the Ship run for ${issues}, merged by ${ACTOR}."
+          echo "### Started the Ship run \"Ship ${issues} (merged by ${ACTOR})\": ${SHIP_RUNS}" >> "$GITHUB_STEP_SUMMARY"

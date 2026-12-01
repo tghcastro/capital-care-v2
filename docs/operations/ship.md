@@ -6,7 +6,8 @@ for the owner.
 
 Decision: [ADR-010](../adr/010-run-the-ship-agent-in-github-actions.md). The skill:
 [`.claude/skills/ship/SKILL.md`](../../.claude/skills/ship/SKILL.md). The workflow:
-[`.github/workflows/ship.yml`](../../.github/workflows/ship.yml). The policies it applies:
+[`.github/workflows/ship.yml`](../../.github/workflows/ship.yml), started after a PRD merge by
+[`.github/workflows/ship-trigger.yml`](../../.github/workflows/ship-trigger.yml). The policies it applies:
 [workflow.md](../workflow.md#approval-policy).
 
 ## The flow
@@ -93,8 +94,9 @@ The workflow's first step fails, naming the missing secret, until all three are 
 
 ## What starts a run on a merge
 
-A push to `main` that touches `.prd/` runs the workflow's `resolve` job
-([`scripts/ship_trigger.py`](../../scripts/ship_trigger.py)). For each PRD file the push added or
+A push to `main` that touches `.prd/` runs the **Ship trigger** workflow
+([`scripts/ship_trigger.py`](../../scripts/ship_trigger.py)), in a run titled
+`Find approved PRDs (push by <login>)`. For each PRD file the push added or
 changed, a run starts only when:
 
 1. its `> Status:` line starts with `confirmed by` or `Approved by`;
@@ -102,15 +104,19 @@ changed, a run starts only when:
    typo in an approved PRD starts nothing;
 3. it names one issue: the only `CAP-n` in the file, else the only one on its `- Decision:` line.
 
-Anything else starts nothing, and the `resolve` job's log says why for each file. The agent checks
-the PRD status again when it starts.
+Anything else starts nothing. **When a merge starts no Ship run, look in Actions → Ship trigger:**
+its log says why for each file. The agent checks the PRD status again when it starts.
 
-The agent does not run in that push run: the Claude Code action does not accept a `push` event
-(CAP-44). Instead, the `resolve` job starts the Ship workflow again by `workflow_dispatch`, once for
-the whole push, with the approved issue codes, their PRD paths and the login that merged
-(`issue`, `prd` and `merged_by` inputs). That second run, shown in the Actions tab as started by
-`github-actions[bot]`, runs the agent; the push run only lists the PRDs and starts it. The Claude
-Code action refuses bot actors by default, so the workflow allows that one bot (`allowed_bots`). Two PRDs
-approved by one push are two jobs of that one run, and they run one after the other.
+The agent cannot run in Ship trigger: the Claude Code action does not accept a `push` event
+(CAP-44). Ship trigger starts the Ship workflow by `workflow_dispatch`, once for the whole push,
+with the approved issue codes, their PRD paths and the login that merged (`issue`, `prd` and
+`merged_by` inputs), and its summary names the run. That Ship run is titled
+`Ship CAP-n (merged by <login>)` and its actor is `github-actions[bot]`. The Claude Code action
+refuses bot actors by default, so Ship allows that one bot (`allowed_bots`). Two PRDs approved by
+one push are two jobs of that one run, and they run one after the other.
+
+Every run under Actions → Ship is an agent run: `Ship CAP-n (merged by <login>)` after a merge,
+`Ship CAP-n (started by <login>)` when started by hand. The logins come from the run, not from the
+workflow file.
 
 On a manual run, leave **prd** and **merged_by** empty.
