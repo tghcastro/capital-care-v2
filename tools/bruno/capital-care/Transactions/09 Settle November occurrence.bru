@@ -20,6 +20,12 @@ assert {
   res.status: eq 200
   res.body.status: eq settled
   res.body.date: eq 2026-11-05
+  res.body.series: eq false
+}
+
+script:post-response {
+  // The settled occurrence leaves its series as a one-off of its own (AD-017).
+  bru.setVar("txNovemberId", res.body.transactionId);
 }
 
 tests {

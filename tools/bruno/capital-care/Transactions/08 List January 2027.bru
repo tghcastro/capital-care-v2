@@ -15,8 +15,8 @@ assert {
 }
 
 tests {
-  test("the edit reaches the following months, but not the earlier one", function() {
-    const jan = res.body.occurrences.find(function(o) { return o.transactionId === bru.getVar("txMonthlyId"); });
+  test("the edit reaches the following months, in the new piece", function() {
+    const jan = res.body.occurrences.find(function(o) { return o.transactionId === bru.getVar("txMonthlyLaterId"); });
     expect(jan.date).to.equal("2027-01-05");
     expect(jan.amount).to.equal("480");
   });

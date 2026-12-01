@@ -18,9 +18,14 @@ body:json {
 
 assert {
   res.status: eq 200
-  res.body.transactionId: eq {{txMonthlyId}}
+  res.body.transactionId: neq {{txMonthlyId}}
   res.body.date: eq 2026-12-05
   res.body.status: eq forecast
+}
+
+script:post-response {
+  // A change from a later occurrence splits the series there (AD-017): a new piece, a new id.
+  bru.setVar("txMonthlyLaterId", res.body.transactionId);
 }
 
 tests {

@@ -1,0 +1,15 @@
+meta {
+  name: 15 Delete November one-off
+  type: http
+  seq: 15
+}
+
+delete {
+  url: {{baseUrl}}/transactions/{{txNovemberId}}/occurrences/2026-11-05
+  body: none
+  auth: none
+}
+
+assert {
+  res.status: eq 204
+}

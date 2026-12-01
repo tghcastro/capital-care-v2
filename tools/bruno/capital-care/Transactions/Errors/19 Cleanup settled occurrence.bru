@@ -1,0 +1,15 @@
+meta {
+  name: 19 Cleanup settled occurrence
+  type: http
+  seq: 19
+}
+
+delete {
+  url: {{baseUrl}}/transactions/{{ownedSettledId}}/occurrences/2026-12-05
+  body: none
+  auth: none
+}
+
+assert {
+  res.status: eq 204
+}
