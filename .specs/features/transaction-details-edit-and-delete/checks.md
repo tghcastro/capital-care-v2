@@ -7,7 +7,7 @@ Plan: `.specs/features/transaction-details-edit-and-delete/plan.md`
 
 38 checks in 6 slices · 3 one-way doors · 0 open
 
-The API tests (`apps/api/test/transaction-details-edit-and-delete.component.test.ts`) drive the real API on a disposable database through the plan's examples. The migration test (`modules/ledger/src/transaction/__test__/transaction.migration.test.ts`) runs migrations 0000 to 0003 on a database, writes the "before" rows, then runs 0004. The page tests (`apps/web/src/routes/__test__/TransactionDetails.test.tsx`) perform each gesture with Testing Library against MSW and read what the page sent. Test titles carry `TD<n>`, the number of the check they prove.
+The rule tests (`modules/ledger/src/transaction/__test__/transaction.split.test.ts`, C8 and unit cases for the split, totals and notes) run the service over the in-memory repository. The API tests (`apps/api/test/transaction-details-edit-and-delete.component.test.ts`) drive the real API on a disposable database through the plan's examples. The migration test (`modules/ledger/src/transaction/__test__/transaction.migration.test.ts`) runs migrations 0000 to 0003 on a database, writes the "before" rows, then runs 0004. The page tests (`apps/web/src/routes/__test__/TransactionDetails.test.tsx`) perform each gesture with Testing Library against MSW and read what the page sent. Test titles carry `TD<n>`, the number of the check they prove.
 
 ## Checks
 
@@ -178,7 +178,7 @@ Proof: walk - open the page at 375 px, expand a row, open Edit, open Delete and 
 ## Handoff
 
 - **Settled mid-build:** 2026-12-01 - ending a series stays within its own piece: "C. We don't need link between both splits in you example" (AD-019)
-- **Dispatched:** Verifier at `da0c58d` (no screens sub-agent: no criterion cites a capture)
-- **Boundary:** C1-C38 green at `da0c58d` (`proofs.md`: 52 pass, 0 fail)
+- **Dispatched:** Verifier at `da0c58d` - returned, 5 findings, closed at `cb16892` (no screens sub-agent: no criterion cites a capture)
+- **Boundary:** C1-C38 green at `cb16892` (`proofs.md`: 52 pass, 0 fail)
 - **Abandoned:** none
 - **Walked:** 2026-12-01, the built app (`pnpm build`, API serving `apps/web/dist`) on a fresh database in a 375 x 800 Chromium window, with "Sofa" (300.00, 1 of 12, two-line notes) and one-off "Dentist" this month. "Show details" (▾ beside each row) opened Date to Notes, "Instalment 1 of 12" and the totals 300.00 / 3,600.00 / 3,300.00, notes on two lines; "Edit" opened the form; "End series from here" and "Delete" opened their confirmations; `document.documentElement.scrollWidth` read 375 in all four states (C38). The owner reaches the details with the ▾ button on any row, Edit and Delete or End series from there.
