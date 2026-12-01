@@ -284,7 +284,7 @@ describe('restore command', () => {
     migrateLedgerDatabase(dbPath);
 
     const migrated = open(dbPath);
-    expect((migrated.prepare('SELECT count(*) AS n FROM __drizzle_migrations').get() as { n: number }).n).toBe(4);
+    expect((migrated.prepare('SELECT count(*) AS n FROM __drizzle_migrations').get() as { n: number }).n).toBe(5);
     const columns = (migrated.prepare('PRAGMA table_info(category)').all() as { name: string }[]).map((c) => c.name);
     migrated.close();
     expect(columns).toContain('parentId');
@@ -332,7 +332,7 @@ describe('migrate command', () => {
     expect(err).toEqual([]);
     expect(fs.readdirSync(backupDir)).toEqual([PRE_MIGRATE]);
     expect(appliedMigrations(path.join(backupDir, PRE_MIGRATE))).toBe(3);
-    expect(appliedMigrations(dbPath)).toBe(4);
+    expect(appliedMigrations(dbPath)).toBe(5);
   });
 
   it('takes no backup when the database is up to date', async () => {
@@ -353,7 +353,7 @@ describe('migrate command', () => {
     const code = await runMigrateCommand(io(clock()));
 
     expect(code).toBe(0);
-    expect(appliedMigrations(dbPath)).toBe(4);
+    expect(appliedMigrations(dbPath)).toBe(5);
   });
 
   it('applies no migration when the backup fails', async () => {

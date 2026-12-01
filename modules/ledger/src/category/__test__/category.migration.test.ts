@@ -68,7 +68,8 @@ describe('migration 0003', () => {
     `);
     before.close();
 
-    migrateLedgerDatabase(file, MIGRATIONS);
+    // Up to 0003 only: 0004 (CAP-9) deletes settlements of series such as this one.
+    migrateLedgerDatabase(file, migrationsUpTo(4));
 
     const after = new Database(file);
     try {

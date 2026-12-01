@@ -130,6 +130,9 @@ describe('TransactionService', () => {
         recurrence: null,
         instalment: null,
         stopDate: null,
+        fromDate: null,
+        notes: null,
+        formerInstalment: null,
         createdAt: new Date(),
         updatedAt: new Date(),
       });
@@ -166,6 +169,9 @@ describe('TransactionService', () => {
       recurrence: 'monthly',
       instalment: null,
       status: 'forecast',
+      notes: null,
+      series: true,
+      totals: null,
     });
     expect(nov?.recurrence).toBe('monthly');
     expect(jan).toMatchObject({ date: '2027-01-05', amount: '25', description: 'Condo' });
@@ -217,13 +223,13 @@ describe('TransactionService', () => {
   it('C29 undoing a settlement restores the forecast and a forecast cannot be undone', () => {
     const { service } = setup();
     const { id } = create(service, { recurrence: 'monthly' });
-    service.settle(ALICE, id, '2026-12-05', { amount: '22' });
+    const settled = service.settle(ALICE, id, '2026-12-05', { amount: '22' });
 
-    const undone = service.unsettle(ALICE, id, '2026-12-05');
+    const undone = service.unsettle(ALICE, settled.transactionId, '2026-12-05');
 
-    expect(undone).toMatchObject({ status: 'forecast', amount: '20' });
+    expect(undone).toMatchObject({ status: 'forecast', amount: '20', series: false });
     expect(view(service, '2026-12')).toEqual([['2026-12-05', '20', 'forecast']]);
-    expect(() => service.unsettle(ALICE, id, '2026-12-05')).toThrow(ConflictError);
+    expect(() => service.unsettle(ALICE, settled.transactionId, '2026-12-05')).toThrow(ConflictError);
   });
 
   it('C30 nothing is settled automatically', () => {
@@ -246,37 +252,55 @@ describe('TransactionService', () => {
     expect(view(service, '2027-01')).toEqual([['2027-01-05', '25', 'forecast']]);
   });
 
-  it('C33 an edit does not change later settled occurrences', () => {
+  it('C33 an edit does not change later settled occurrences, nor the piece after them (AD-018)', () => {
     const { service } = setup();
     const { id } = create(service, { recurrence: 'monthly' });
     service.settle(ALICE, id, '2027-01-05', {});
 
     service.editOccurrence(ALICE, id, '2026-12-05', { amount: '25' });
 
+    expect(view(service, '2026-12')).toEqual([['2026-12-05', '25', 'forecast']]);
     expect(view(service, '2027-01')).toEqual([['2027-01-05', '20', 'settled']]);
-    expect(view(service, '2027-02')).toEqual([['2027-02-05', '25', 'forecast']]);
+    expect(view(service, '2027-02')).toEqual([['2027-02-05', '20', 'forecast']]);
   });
 
   it('C34 editing a settled occurrence changes only it', () => {
     const { service } = setup();
     const { id } = create(service, { recurrence: 'monthly' });
-    service.settle(ALICE, id, '2026-11-05', {});
+    const settled = service.settle(ALICE, id, '2026-11-05', {});
 
-    service.editOccurrence(ALICE, id, '2026-11-05', { amount: '21' });
+    service.editOccurrence(ALICE, settled.transactionId, '2026-11-05', { amount: '21' });
 
     expect(view(service, '2026-11')).toEqual([['2026-11-05', '21', 'settled']]);
     expect(view(service, '2026-12')).toEqual([['2026-12-05', '20', 'forecast']]);
   });
 
-  it('C35 an earlier edit replaces a later planned edit', () => {
-    const { service } = setup();
+  it('C35 an earlier edit replaces a later planned edit of its own piece only (AD-018)', () => {
+    const { service, repository } = setup();
     const { id } = create(service, { recurrence: 'monthly' });
-    service.editOccurrence(ALICE, id, '2027-01-05', { amount: '30', description: 'Later plan' });
+    repository.revisions.push({
+      transactionId: id,
+      effectiveFrom: '2027-01-05',
+      description: 'Later plan',
+      categoryId: 'cat-1',
+      accountId: 'acc-1',
+      type: 'debit',
+      amount: '30',
+    });
 
     service.editOccurrence(ALICE, id, '2026-12-05', { amount: '25' });
 
     const [jan] = service.listMonth(ALICE, '2027-01');
     expect(jan).toMatchObject({ amount: '25', description: 'Condo fees', status: 'forecast' });
+
+    // A change made by an edit is a piece of its own: an earlier edit does not reach it.
+    const { id: other } = create(service, { description: 'Gym', recurrence: 'monthly' });
+    service.editOccurrence(ALICE, other, '2027-01-05', { amount: '30', description: 'Gym plus' });
+    service.editOccurrence(ALICE, other, '2026-12-05', { amount: '25' });
+    expect(view(service, '2027-01')).toEqual([
+      ['2027-01-05', '25', 'forecast'],
+      ['2027-01-05', '30', 'forecast'],
+    ]);
   });
 
   it('C36 editing the first occurrence changes the whole series', () => {
@@ -326,9 +350,9 @@ describe('TransactionService', () => {
     const { service } = setup();
     const { id } = create(service, { recurrence: 'monthly' });
     service.settle(ALICE, id, '2026-11-05', {});
-    service.settle(ALICE, id, '2027-02-05', {});
+    const piece = service.listMonth(ALICE, '2026-12')[0]?.transactionId as string;
 
-    service.stopFrom(ALICE, id, '2027-01-05');
+    service.stopFrom(ALICE, piece, '2027-01-05');
 
     expect(view(service, '2026-11')).toEqual([['2026-11-05', '20', 'settled']]);
     expect(view(service, '2026-12')).toEqual([['2026-12-05', '20', 'forecast']]);
@@ -399,10 +423,10 @@ describe('TransactionService', () => {
   it('C57 undoing a settlement drops the edits made on the settled occurrence', () => {
     const { service } = setup();
     const { id } = create(service, { recurrence: 'monthly' });
-    service.settle(ALICE, id, '2026-12-05', {});
-    service.editOccurrence(ALICE, id, '2026-12-05', { amount: '99', description: 'Edited while settled' });
+    const { transactionId } = service.settle(ALICE, id, '2026-12-05', {});
+    service.editOccurrence(ALICE, transactionId, '2026-12-05', { amount: '99', description: 'Edited while settled' });
 
-    const undone = service.unsettle(ALICE, id, '2026-12-05');
+    const undone = service.unsettle(ALICE, transactionId, '2026-12-05');
 
     expect(undone).toMatchObject({ status: 'forecast', amount: '20', description: 'Condo fees' });
     expect(view(service, '2027-01')).toEqual([['2027-01-05', '20', 'forecast']]);
@@ -412,26 +436,30 @@ describe('TransactionService', () => {
     const { service } = setup();
     const { id } = create(service, { date: '2026-01-31', recurrence: 'monthly' });
 
+    expect(() => service.settle(ALICE, id, '2026-02-27', {})).toThrow(NotFoundError);
     service.settle(ALICE, id, '2026-02-28', { amount: '21' });
-    service.editOccurrence(ALICE, id, '2026-04-30', { amount: '30' });
+    const later = service.listMonth(ALICE, '2026-03')[0]?.transactionId as string;
+    service.editOccurrence(ALICE, later, '2026-04-30', { amount: '30' });
 
     expect(view(service, '2026-02')).toEqual([['2026-02-28', '21', 'settled']]);
     expect(view(service, '2026-03')).toEqual([['2026-03-31', '20', 'forecast']]);
     expect(view(service, '2026-04')).toEqual([['2026-04-30', '30', 'forecast']]);
     expect(view(service, '2026-05')).toEqual([['2026-05-31', '30', 'forecast']]);
-    expect(() => service.settle(ALICE, id, '2026-02-27', {})).toThrow(NotFoundError);
   });
 
-  it('C59 stopping at the first of a month removes the month and a later settlement', () => {
+  it('C59 stopping at the first of a month removes the month and keeps a former occurrence settled out of it (AD-019)', () => {
     const { service } = setup();
     const { id } = create(service, { date: '2026-11-01', recurrence: 'daily' });
-    service.settle(ALICE, id, '2026-12-10', {});
+    const { transactionId } = service.settle(ALICE, id, '2026-12-10', {});
 
     service.stopFrom(ALICE, id, '2026-12-01');
 
     expect(service.listMonth(ALICE, '2026-11')).toHaveLength(30);
-    expect(service.listMonth(ALICE, '2026-12')).toEqual([]);
-    expect(() => service.settle(ALICE, id, '2026-12-10', {})).toThrow(NotFoundError);
-    expect(() => service.unsettle(ALICE, id, '2026-12-10')).toThrow(NotFoundError);
+    // December 1 to 9 are gone; the settled 10th and the later piece (11th on) stay.
+    const december = service.listMonth(ALICE, '2026-12');
+    expect(december.map((o) => o.date)[0]).toBe('2026-12-10');
+    expect(december).toHaveLength(22);
+    expect(december[0]).toMatchObject({ transactionId, status: 'settled' });
+    expect(() => service.settle(ALICE, id, '2026-12-05', {})).toThrow(NotFoundError);
   });
 });

@@ -23,11 +23,21 @@ export class InMemoryTransactionRepository implements ITransactionRepository {
       recurrence: input.recurrence,
       instalment: input.instalment,
       stopDate: input.stopDate ?? null,
+      fromDate: input.fromDate ?? null,
+      notes: input.notes ?? null,
+      formerInstalment: input.formerInstalment ?? null,
       createdAt: now,
       updatedAt: now,
     };
     this.definitions.set(definition.id, definition);
-    this.revisions.push({ transactionId: definition.id, effectiveFrom: input.startDate, ...input.values });
+    const first = input.fromDate ?? input.startDate;
+    this.revisions.push({ transactionId: definition.id, effectiveFrom: first, ...input.values });
+    for (const revision of input.laterRevisions ?? []) {
+      this.revisions.push({ transactionId: definition.id, effectiveFrom: revision.effectiveFrom, ...revision.values });
+    }
+    if (input.settlement) {
+      this.settlements.push({ transactionId: definition.id, occurrenceDate: first, ...input.settlement, settledAt: now });
+    }
     return this.bundle(definition);
   }
 
@@ -99,9 +109,21 @@ export class InMemoryTransactionRepository implements ITransactionRepository {
   }
 
   shiftSeries(id: string, fromDate: string, next: NewTransaction): TransactionBundle {
-    if (this.definitions.get(id)?.startDate === fromDate) this.deleteTransaction(id);
+    const definition = this.definitions.get(id);
+    if (definition?.startDate === fromDate || definition?.fromDate === fromDate) this.deleteTransaction(id);
     else this.stopFrom(id, fromDate);
     return this.create(next);
+  }
+
+  splitSeries(id: string, date: string, removeWhole: boolean, pieces: NewTransaction[]): TransactionBundle[] {
+    if (removeWhole) this.deleteTransaction(id);
+    else this.stopFrom(id, date);
+    return pieces.map((piece) => this.create(piece));
+  }
+
+  updateNotes(id: string, notes: string | null): void {
+    const definition = this.definitions.get(id);
+    if (definition) definition.notes = notes;
   }
 
   private bundle(definition: TransactionDefinition): TransactionBundle {

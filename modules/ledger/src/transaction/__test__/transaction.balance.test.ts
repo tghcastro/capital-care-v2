@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Account } from '../../account/account.types.js';
 import type { Category } from '../../category/category.types.js';
-import { ConflictError, NotFoundError } from '../../shared/errors.js';
+import { NotFoundError } from '../../shared/errors.js';
 import type { CreateTransactionInput } from '../transaction.dto.js';
 import { TransactionService, type MonthFilters } from '../transaction.service.js';
 import { InMemoryTransactionRepository } from './mocks/transaction.repository.mock.js';
@@ -194,15 +194,17 @@ describe('TransactionService move', () => {
 
   it('MB18 moving a monthly occurrence shifts it and every later one', () => {
     const { service } = setup();
-    const { id } = create(service, { date: '2027-01-10', amount: '100', recurrence: 'monthly' });
-    service.settle(ALICE, id, '2027-01-10', {});
+    const { id: first } = create(service, { date: '2027-01-10', amount: '100', recurrence: 'monthly' });
+    const settled = service.settle(ALICE, first, '2027-01-10', {});
+    // Settling the first occurrence split it out (AD-017): the series now starts on 2027-02-10.
+    const id = occurrences(service, '2027-02')[0]?.transactionId as string;
 
     const moved = service.editOccurrence(ALICE, id, '2027-03-10', { date: '2027-03-20' });
 
     expect(moved.transactionId).not.toBe(id);
     expect(moved).toMatchObject({ date: '2027-03-20', amount: '100', recurrence: 'monthly', status: 'forecast' });
     expect(occurrences(service, '2027-01')).toEqual([
-      { date: '2027-01-10', transactionId: id, amount: '100', status: 'settled', instalment: null },
+      { date: '2027-01-10', transactionId: settled.transactionId, amount: '100', status: 'settled', instalment: null },
     ]);
     expect(occurrences(service, '2027-02')).toEqual([
       { date: '2027-02-10', transactionId: id, amount: '100', status: 'forecast', instalment: null },
@@ -219,8 +221,9 @@ describe('TransactionService move', () => {
     const { service } = setup();
     const { id } = create(service, { date: '2027-01-10', amount: '100', recurrence: 'monthly' });
     service.editOccurrence(ALICE, id, '2027-02-10', { amount: '120', description: 'Raised' });
+    const raised = occurrences(service, '2027-03')[0]?.transactionId as string;
 
-    const moved = service.editOccurrence(ALICE, id, '2027-03-10', { date: '2027-03-20' });
+    const moved = service.editOccurrence(ALICE, raised, '2027-03-10', { date: '2027-03-20' });
 
     expect(moved).toMatchObject({ amount: '120', description: 'Raised' });
     expect(service.listMonth(ALICE, '2027-05', NO_FILTER).map((o) => [o.date, o.amount])).toEqual([['2027-05-20', '120']]);
@@ -258,26 +261,28 @@ describe('TransactionService move', () => {
     expect(repository.definitions.size).toBeGreaterThan(0);
   });
 
-  it('MB21 moving a settled occurrence of a series is refused and changes nothing', () => {
+  it('MB21 a settled former occurrence moves alone, as a one-off (AD-017)', () => {
     const { service } = setup();
     const { id } = create(service, { date: '2027-01-10', amount: '100', recurrence: 'monthly' });
-    service.settle(ALICE, id, '2027-02-10', {});
-    const before = ['2027-01', '2027-02', '2027-03'].map((month) => occurrences(service, month));
+    const settled = service.settle(ALICE, id, '2027-02-10', {});
 
-    expect(() => service.editOccurrence(ALICE, id, '2027-02-10', { date: '2027-02-20' })).toThrow(ConflictError);
-    expect(() => service.editOccurrence(ALICE, id, '2027-02-10', { date: '2027-02-20' })).toThrow(/settled/);
-    expect(['2027-01', '2027-02', '2027-03'].map((month) => occurrences(service, month))).toEqual(before);
+    const moved = service.editOccurrence(ALICE, settled.transactionId, '2027-02-10', { date: '2027-02-20' });
+
+    expect(moved).toMatchObject({ transactionId: settled.transactionId, date: '2027-02-20', status: 'settled' });
+    expect(occurrences(service, '2027-02').map((o) => [o.date, o.status])).toEqual([['2027-02-20', 'settled']]);
+    expect(occurrences(service, '2027-03').map((o) => o.date)).toEqual(['2027-03-10']);
   });
 
-  it('MB21 moving an occurrence with a later settled one is refused and changes nothing', () => {
+  it('MB21 an occurrence with a later former occurrence settled moves its own piece', () => {
     const { service } = setup();
     const { id } = create(service, { date: '2027-01-10', amount: '100', recurrence: 'monthly' });
     service.settle(ALICE, id, '2027-04-10', {});
-    const before = ['2027-02', '2027-03', '2027-04'].map((month) => occurrences(service, month));
 
-    expect(() => service.editOccurrence(ALICE, id, '2027-02-10', { date: '2027-02-20' })).toThrow(ConflictError);
-    expect(() => service.editOccurrence(ALICE, id, '2027-02-10', { date: '2027-02-20' })).toThrow(/settled/);
-    expect(['2027-02', '2027-03', '2027-04'].map((month) => occurrences(service, month))).toEqual(before);
+    const moved = service.editOccurrence(ALICE, id, '2027-02-10', { date: '2027-02-20' });
+
+    expect(moved).toMatchObject({ date: '2027-02-20', status: 'forecast' });
+    expect(occurrences(service, '2027-03').map((o) => o.date)).toEqual(['2027-03-20']);
+    expect(occurrences(service, '2027-04').map((o) => [o.date, o.status])).toEqual([['2027-04-10', 'settled']]);
   });
 
   it('MB22 a date equal to the current one moves nothing', () => {

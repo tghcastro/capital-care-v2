@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { isValidDate } from './transaction.schedule.js';
 
 export const DESCRIPTION_MAX_LENGTH = 100;
+export const NOTES_MAX_LENGTH = 2000;
 export const INSTALMENT_TOTAL_MAX = 999;
 
 export const transactionTypeSchema = z.enum(['receipt', 'debit'], 'type must be receipt or debit');
@@ -47,6 +48,17 @@ export const descriptionSchema = z
       }),
   );
 
+/**
+ * Notes: free text kept as entered, line breaks included, up to 2000 characters. Empty or blank
+ * notes mean no notes (null).
+ */
+export const notesSchema = z
+  .string('notes must be a string')
+  .refine((value) => [...value].length <= NOTES_MAX_LENGTH, {
+    message: `notes must not exceed ${NOTES_MAX_LENGTH} characters`,
+  })
+  .transform((value) => (value.trim() === '' ? null : value));
+
 const referenceSchema = (field: string) =>
   z.string(`${field} is required`).min(1, `${field} is required`);
 
@@ -73,6 +85,7 @@ export const createTransactionSchema = z
     type: transactionTypeSchema,
     recurrence: recurrenceSchema.optional(),
     instalment: instalmentSchema.optional(),
+    notes: notesSchema.optional(),
   })
   .refine((value) => !(value.recurrence !== undefined && value.instalment !== undefined), {
     message: 'recurrence and instalment cannot be used together',
@@ -86,9 +99,10 @@ export const updateTransactionSchema = z
     amount: amountSchema.optional(),
     type: transactionTypeSchema.optional(),
     date: dateSchema.optional(),
+    notes: notesSchema.optional(),
   })
   .refine((value) => Object.values(value).some((field) => field !== undefined), {
-    message: 'at least one of description, categoryId, accountId, amount, type, date is required',
+    message: 'at least one of description, categoryId, accountId, amount, type, date, notes is required',
   });
 
 export const settleSchema = z.object({ amount: amountSchema.optional() });

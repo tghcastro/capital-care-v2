@@ -14,6 +14,12 @@ export const transactionTable = sqliteTable(
     instalmentTotal: integer('instalmentTotal'),
     // Exclusive: occurrences from this date on were removed.
     stopDate: text('stopDate'),
+    // Inclusive: occurrences before it belong to an earlier piece of a split series (AD-017).
+    fromDate: text('fromDate'),
+    notes: text('notes'),
+    // The instalment label of a one-off settled out of an instalment series.
+    formerInstalmentNumber: integer('formerInstalmentNumber'),
+    formerInstalmentTotal: integer('formerInstalmentTotal'),
     createdAt: integer('createdAt', { mode: 'timestamp_ms' }).notNull(),
     updatedAt: integer('updatedAt', { mode: 'timestamp_ms' }).notNull(),
   },

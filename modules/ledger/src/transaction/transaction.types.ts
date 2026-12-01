@@ -27,6 +27,15 @@ export interface TransactionDefinition {
   instalment: InstalmentPlan | null;
   /** Exclusive: occurrences from this date on were removed. */
   stopDate: string | null;
+  /**
+   * Inclusive: occurrences before this date belong to an earlier piece of a split series; null
+   * means from the start date. The start date stays the schedule's anchor (AD-017).
+   */
+  fromDate: string | null;
+  /** Free text shared by every occurrence; null when there is none. */
+  notes: string | null;
+  /** The instalment a one-off was settled out of, kept as a label only. */
+  formerInstalment: { number: number; total: number } | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -53,6 +62,7 @@ export interface TransactionBundle {
 
 /** A transaction as returned on creation: its first occurrence's values. */
 export interface Transaction extends TransactionValues {
+  notes: string | null;
   id: string;
   userId: string;
   date: string;
@@ -62,10 +72,22 @@ export interface Transaction extends TransactionValues {
   updatedAt: Date;
 }
 
+/** How much of an instalment series is up to an occurrence, its total and what is left. */
+export interface InstalmentTotals {
+  upToThis: string;
+  total: string;
+  left: string;
+}
+
 export interface Occurrence extends TransactionValues {
   transactionId: string;
   date: string;
   recurrence: Recurrence | null;
   instalment: { number: number; total: number } | null;
   status: OccurrenceStatus;
+  notes: string | null;
+  /** True for an occurrence of a recurring or instalment series. */
+  series: boolean;
+  /** Only for an occurrence of an instalment series; computed from its own piece (AD-018). */
+  totals: InstalmentTotals | null;
 }

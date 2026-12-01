@@ -7,7 +7,7 @@ import type {
   SettleInput,
   UpdateTransactionInput,
 } from './transaction.dto.js';
-import type { ITransactionRepository } from './transaction.repository.js';
+import type { ITransactionRepository, NewTransaction } from './transaction.repository.js';
 import {
   instalmentNumber,
   isOccurrenceDate,
@@ -15,6 +15,7 @@ import {
   type ScheduleSpec,
 } from './transaction.schedule.js';
 import type {
+  InstalmentTotals,
   Occurrence,
   Transaction,
   TransactionBundle,
@@ -103,6 +104,7 @@ export class TransactionService {
         type: input.type,
         amount: input.amount,
       },
+      notes: input.notes ?? null,
     });
 
     const { definition } = bundle;
@@ -112,6 +114,7 @@ export class TransactionService {
       userId: definition.userId,
       date: definition.startDate,
       ...first,
+      notes: definition.notes,
       recurrence: input.instalment ? null : definition.recurrence,
       instalment: definition.instalment
         ? { number: definition.instalment.startNumber, total: definition.instalment.total }
@@ -204,9 +207,11 @@ export class TransactionService {
   }
 
   /**
-   * Changes one occurrence. A settled one changes alone; a forecast one changes from its date
-   * on, replacing any change planned for later dates. A new `date` moves a one-off, settlement
-   * included, or shifts a series from this occurrence on (see `shiftSeries`).
+   * Changes one occurrence. A settled one (always a one-off) changes alone. A forecast one changes
+   * from its date on, replacing any change planned for later dates; in a series, a change from an
+   * occurrence that is not the first of its piece splits the series there (AD-017, AD-018). Notes
+   * alone change on every occurrence of the piece without a split. A new `date` moves a one-off,
+   * settlement included, or shifts a series from this occurrence on (see `shiftSeries`).
    */
   editOccurrence(
     userId: string,
@@ -222,6 +227,15 @@ export class TransactionService {
     const moving = patch.date !== undefined && patch.date !== date;
     if (moving && this.isSeries(bundle)) return this.shiftSeries(bundle, date, patch);
 
+    const changed = Object.entries(patch).filter(
+      ([key, value]) => value !== undefined && !(key === 'date' && !moving),
+    );
+    if (changed.length === 0) return this.occurrenceOn(bundle, date);
+    if (changed.every(([key]) => key === 'notes') && patch.notes !== undefined) {
+      this.repository.updateNotes(id, patch.notes);
+      return this.occurrenceOn(this.requireBundle(userId, id), date);
+    }
+
     const settlement = bundle.settlements.find((s) => s.occurrenceDate === date);
     const base: TransactionValues = settlement ?? this.valuesOn(bundle, date);
     const next: TransactionValues = {
@@ -232,8 +246,27 @@ export class TransactionService {
       amount: patch.amount ?? base.amount,
     };
 
+    if (!settlement && this.isSeries(bundle) && date !== this.firstDate(bundle)) {
+      const { definition } = bundle;
+      const [piece] = this.repository.splitSeries(id, date, false, [
+        {
+          userId: definition.userId,
+          startDate: definition.startDate,
+          recurrence: definition.recurrence,
+          instalment: definition.instalment,
+          stopDate: definition.stopDate,
+          fromDate: date,
+          notes: patch.notes !== undefined ? patch.notes : definition.notes,
+          values: next,
+        },
+      ]);
+      if (!piece) throw new Error('Failed to split the series');
+      return this.occurrenceOn(piece, date);
+    }
+
     if (settlement) this.repository.updateSettlement(id, date, next);
     else this.repository.replaceRevisionsFrom(id, date, next);
+    if (patch.notes !== undefined) this.repository.updateNotes(id, patch.notes);
 
     if (moving && patch.date !== undefined) {
       this.repository.moveOneOff(id, date, patch.date);
@@ -245,8 +278,8 @@ export class TransactionService {
   /**
    * Moves a forecast occurrence of a series to `patch.date`: the series ends before it, keeping
    * its earlier occurrences, and a new series with the same recurrence starts on the new date with
-   * the values in force on the old one (and the patch), instalment numbers continuing. Refused
-   * while that occurrence or a later one is settled, since ending the series would drop them.
+   * the values in force on the old one (and the patch), instalment numbers continuing. A series
+   * holds no settlements (AD-017), so nothing settled is dropped.
    */
   private shiftSeries(
     bundle: TransactionBundle,
@@ -254,12 +287,6 @@ export class TransactionService {
     patch: UpdateTransactionInput,
   ): Occurrence {
     const { definition } = bundle;
-    if (bundle.settlements.some((s) => s.occurrenceDate === date)) {
-      throw new ConflictError('A settled occurrence of a recurring entry cannot be moved');
-    }
-    if (bundle.settlements.some((s) => s.occurrenceDate > date)) {
-      throw new ConflictError('A later occurrence of this entry is settled, so it cannot be moved');
-    }
 
     const base = this.valuesOn(bundle, date);
     const number = instalmentNumber(this.spec(bundle), date);
@@ -278,6 +305,7 @@ export class TransactionService {
         recurrence: definition.recurrence,
         instalment,
       }),
+      notes: patch.notes !== undefined ? patch.notes : definition.notes,
       values: {
         description: patch.description ?? base.description,
         categoryId: patch.categoryId ?? base.categoryId,
@@ -318,13 +346,38 @@ export class TransactionService {
     return bundle.definition.recurrence !== null || bundle.definition.instalment !== null;
   }
 
-  /** Removes the occurrence and every later one; earlier ones stay as they were. */
+  /** The first occurrence of the transaction's piece: its `fromDate`, or its start date. */
+  private firstDate(bundle: TransactionBundle): string {
+    return bundle.definition.fromDate ?? bundle.definition.startDate;
+  }
+
+  /** The next occurrence of the piece after `date`, or null when there is none. */
+  private nextDate(bundle: TransactionBundle, date: string): string | null {
+    const { stopDate } = bundle.definition;
+    let month = date.slice(0, 7);
+    for (let i = 0; i < SHIFT_SEARCH_MONTHS; i += 1, month = nextMonth(month)) {
+      if (stopDate !== null && month > stopDate.slice(0, 7)) return null;
+      const later = this.datesInMonth(bundle, month).find((d) => d > date);
+      if (later) return later;
+    }
+    return null;
+  }
+
+  /**
+   * Removes the occurrence and every later one of its piece; earlier ones stay as they were.
+   * Later pieces of a split series and one-offs settled out of it are not touched (AD-019).
+   */
   stopFrom(userId: string, id: string, date: string): void {
     const bundle = this.requireOccurrence(userId, id, date);
-    if (date === bundle.definition.startDate) this.repository.deleteTransaction(id);
+    if (date === this.firstDate(bundle)) this.repository.deleteTransaction(id);
     else this.repository.stopFrom(id, date);
   }
 
+  /**
+   * Settles an occurrence. In a series it becomes a settled one-off and the series splits around
+   * it: the earlier occurrences end just before it and the later ones form a new piece with the
+   * same schedule anchor, values, planned changes and notes (AD-017).
+   */
   settle(userId: string, id: string, date: string, input: SettleInput): Occurrence {
     const bundle = this.requireOccurrence(userId, id, date);
     if (bundle.settlements.some((s) => s.occurrenceDate === date)) {
@@ -332,13 +385,52 @@ export class TransactionService {
     }
 
     const values = this.valuesOn(bundle, date);
-    this.repository.insertSettlement({
-      transactionId: id,
-      occurrenceDate: date,
-      ...values,
-      amount: input.amount ?? values.amount,
-    });
-    return this.occurrenceOn(this.requireBundle(userId, id), date);
+    const settled: TransactionValues = { ...values, amount: input.amount ?? values.amount };
+    if (!this.isSeries(bundle)) {
+      this.repository.insertSettlement({ transactionId: id, occurrenceDate: date, ...settled });
+      return this.occurrenceOn(this.requireBundle(userId, id), date);
+    }
+
+    const { definition } = bundle;
+    const number = instalmentNumber(this.spec(bundle), date);
+    const pieces: NewTransaction[] = [
+      {
+        userId: definition.userId,
+        startDate: date,
+        recurrence: null,
+        instalment: null,
+        notes: definition.notes,
+        formerInstalment:
+          definition.instalment && number !== null
+            ? { number, total: definition.instalment.total }
+            : null,
+        values,
+        settlement: settled,
+      },
+    ];
+    const next = this.nextDate(bundle, date);
+    if (next !== null) {
+      pieces.push({
+        userId: definition.userId,
+        startDate: definition.startDate,
+        recurrence: definition.recurrence,
+        instalment: definition.instalment,
+        stopDate: definition.stopDate,
+        fromDate: next,
+        notes: definition.notes,
+        values: this.valuesOn(bundle, next),
+        laterRevisions: bundle.revisions
+          .filter((revision) => revision.effectiveFrom > next)
+          .map(({ effectiveFrom, description, categoryId, accountId, type, amount }) => ({
+            effectiveFrom,
+            values: { description, categoryId, accountId, type, amount },
+          })),
+      });
+    }
+
+    const [oneOff] = this.repository.splitSeries(id, date, date === this.firstDate(bundle), pieces);
+    if (!oneOff) throw new Error('Failed to split the series');
+    return this.occurrenceOn(oneOff, date);
   }
 
   unsettle(userId: string, id: string, date: string): Occurrence {
@@ -395,15 +487,34 @@ export class TransactionService {
   }
 
   private datesInMonth(bundle: TransactionBundle, month: string): string[] {
-    const { stopDate } = bundle.definition;
-    return occurrencesInMonth(this.spec(bundle), month).filter(
-      (date) => stopDate === null || date < stopDate,
-    );
+    return occurrencesInMonth(this.spec(bundle), month).filter((date) => this.inPiece(bundle, date));
   }
 
   private isOccurrence(bundle: TransactionBundle, date: string): boolean {
-    const { stopDate } = bundle.definition;
-    return isOccurrenceDate(this.spec(bundle), date) && (stopDate === null || date < stopDate);
+    return isOccurrenceDate(this.spec(bundle), date) && this.inPiece(bundle, date);
+  }
+
+  /** True when `date` lies between the piece's `fromDate` (inclusive) and `stopDate` (exclusive). */
+  private inPiece(bundle: TransactionBundle, date: string): boolean {
+    const { fromDate, stopDate } = bundle.definition;
+    return (fromDate === null || date >= fromDate) && (stopDate === null || date < stopDate);
+  }
+
+  /**
+   * For instalment n of a piece whose last instalment is N, at amount a: up to this = n × a,
+   * total = N × a, left = total − up to this. N is the piece's last remaining instalment.
+   */
+  private totalsOf(bundle: TransactionBundle, date: string, amount: string): InstalmentTotals | null {
+    const { instalment, stopDate } = bundle.definition;
+    const spec = this.spec(bundle);
+    const number = instalmentNumber(spec, date);
+    if (!instalment || number === null) return null;
+    const stopNumber = stopDate === null ? null : instalmentNumber(spec, stopDate);
+    const last = stopNumber === null ? instalment.total : Math.min(instalment.total, stopNumber - 1);
+    const a = new Decimal(amount);
+    const upToThis = a.times(number);
+    const total = a.times(last);
+    return { upToThis: upToThis.toFixed(), total: total.toFixed(), left: total.minus(upToThis).toFixed() };
   }
 
   /** The values in force on `date`: those of the latest revision effective on or before it. */
@@ -440,8 +551,11 @@ export class TransactionService {
       instalment:
         definition.instalment && number !== null
           ? { number, total: definition.instalment.total }
-          : null,
+          : definition.formerInstalment,
       status: settlement ? 'settled' : 'forecast',
+      notes: definition.notes,
+      series: this.isSeries(bundle),
+      totals: settlement ? null : this.totalsOf(bundle, date, values.amount),
     };
   }
 }
