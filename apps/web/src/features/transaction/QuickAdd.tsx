@@ -15,6 +15,7 @@ interface FormValues {
   repeat: 'none' | 'daily' | 'weekly' | 'monthly' | 'annually' | 'instalments';
   instalmentNumber: string;
   instalmentTotal: string;
+  notes: string;
 }
 
 function payloadOf(values: FormValues): Record<string, unknown> {
@@ -26,6 +27,7 @@ function payloadOf(values: FormValues): Record<string, unknown> {
     amount: values.amount,
     type: values.type,
   };
+  if (values.notes.trim() !== '') payload.notes = values.notes;
   if (values.repeat === 'instalments') {
     payload.instalment = {
       number: Number(values.instalmentNumber),
@@ -46,6 +48,7 @@ const fieldOf: Record<string, keyof FormValues | 'root'> = {
   type: 'type',
   recurrence: 'repeat',
   instalment: 'instalmentNumber',
+  notes: 'notes',
 };
 
 /** Validates with the shared request schema so messages match the API's. */
@@ -82,6 +85,7 @@ function emptyValues(date: string): FormValues {
     repeat: 'none',
     instalmentNumber: '1',
     instalmentTotal: '2',
+    notes: '',
   };
 }
 
@@ -204,6 +208,11 @@ export function QuickAdd({ categories, accounts, defaultDate, onCreated }: Props
                 </Field>
               </>
             ) : null}
+            <div className="sm:col-span-3">
+              <Field label="Notes" error={errors.notes?.message}>
+                <textarea rows={3} className={inputClass} {...register('notes')} />
+              </Field>
+            </div>
           </div>
         ) : null}
         {serverError ? (
