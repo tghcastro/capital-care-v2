@@ -14,6 +14,22 @@ export interface Occurrence {
   recurrence: Recurrence | null;
   instalment: { number: number; total: number } | null;
   status: 'forecast' | 'settled';
+  notes: string | null;
+  /** True for an occurrence of a recurring or instalment series. */
+  series: boolean;
+  /** Only for an occurrence of an instalment series: decimal strings computed by the API. */
+  totals: { upToThis: string; total: string; left: string } | null;
+}
+
+/** The fields of an occurrence a change can send; only the changed ones are sent. */
+export interface OccurrencePatch {
+  description?: string;
+  categoryId?: string;
+  accountId?: string;
+  amount?: string;
+  type?: TransactionType;
+  date?: string;
+  notes?: string;
 }
 
 /** The balance of one month, as GET /transactions/balance computes it. */
@@ -134,6 +150,10 @@ export function createApiClient({ baseUrl, userId }: ApiClientOptions) {
     settle: (id: string, date: string, amount?: string) =>
       request<unknown>('PUT', `${occurrence(id, date)}/settlement`, amount === undefined ? {} : { amount }),
     unsettle: (id: string, date: string) => request<unknown>('DELETE', `${occurrence(id, date)}/settlement`),
+    editOccurrence: (id: string, date: string, patch: OccurrencePatch) =>
+      request<Occurrence>('PATCH', occurrence(id, date), patch),
+    /** Deletes a one-off, or ends a series from this occurrence on. */
+    deleteOccurrence: (id: string, date: string) => request<undefined>('DELETE', occurrence(id, date)),
     async listCategories(): Promise<Category[]> {
       return (await request<{ categories: Category[] }>('GET', '/categories')).categories;
     },

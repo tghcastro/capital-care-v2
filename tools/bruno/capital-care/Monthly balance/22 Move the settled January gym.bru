@@ -1,0 +1,23 @@
+meta {
+  name: 22 Move the settled January gym
+  type: http
+  seq: 22
+}
+
+patch {
+  url: {{baseUrl}}/transactions/{{mbGymJanuaryId}}/occurrences/2027-01-10
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "date": "2027-01-15"
+  }
+}
+
+assert {
+  res.status: eq 200
+  res.body.date: eq 2027-01-15
+  res.body.status: eq settled
+}

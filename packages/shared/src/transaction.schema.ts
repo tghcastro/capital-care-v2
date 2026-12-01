@@ -6,6 +6,12 @@ import { z } from 'zod';
 
 export const DESCRIPTION_MAX_LENGTH = 100;
 export const INSTALMENT_TOTAL_MAX = 999;
+export const NOTES_MAX_LENGTH = 2000;
+
+/** Optional notes: up to 2000 characters, kept as entered. */
+const notesSchema = z.string('notes must be a string').refine((value) => [...value].length <= NOTES_MAX_LENGTH, {
+  message: `notes must not exceed ${NOTES_MAX_LENGTH} characters`,
+});
 
 function isValidDate(value: string): boolean {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
@@ -69,6 +75,7 @@ export const createTransactionSchema = z
         message: 'instalment.number must not exceed instalment.total',
       })
       .optional(),
+    notes: notesSchema.optional(),
   })
   .refine((value) => !(value.recurrence !== undefined && value.instalment !== undefined), {
     message: 'recurrence and instalment cannot be used together',

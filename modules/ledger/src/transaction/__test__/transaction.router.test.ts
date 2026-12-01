@@ -357,15 +357,16 @@ describe('transaction routes (HTTP)', () => {
     const response = await call('PUT', `/transactions/${id}/occurrences/2026-11-05/settlement`, ALICE, {});
 
     expect(response.status).toBe(200);
-    expect(response.body).toMatchObject({ transactionId: id, date: '2026-11-05', status: 'settled', amount: '20' });
+    expect(response.body).toMatchObject({ date: '2026-11-05', status: 'settled', amount: '20', series: false });
+    expect(response.body?.transactionId).not.toBe(id);
     expect(await amountsIn('2026-11')).toEqual([['2026-11-05', '20', 'settled']]);
     expect(await amountsIn('2026-12')).toEqual([['2026-12-05', '20', 'forecast']]);
   });
 
   it('C28 settling twice returns 409 over HTTP and changes nothing', async () => {
     const id = await createFor(ALICE, monthly());
-    const url = `/transactions/${id}/occurrences/2026-11-05/settlement`;
-    await call('PUT', url, ALICE, { amount: '22' });
+    const first = await call('PUT', `/transactions/${id}/occurrences/2026-11-05/settlement`, ALICE, { amount: '22' });
+    const url = `/transactions/${first.body?.transactionId as string}/occurrences/2026-11-05/settlement`;
 
     const again = await call('PUT', url, ALICE, { amount: '30' });
 
@@ -375,8 +376,8 @@ describe('transaction routes (HTTP)', () => {
 
   it('C29 undo returns 200 with the forecast and undoing a forecast returns 409 over HTTP', async () => {
     const id = await createFor(ALICE, monthly());
-    const url = `/transactions/${id}/occurrences/2026-11-05/settlement`;
-    await call('PUT', url, ALICE, { amount: '22' });
+    const settled = await call('PUT', `/transactions/${id}/occurrences/2026-11-05/settlement`, ALICE, { amount: '22' });
+    const url = `/transactions/${settled.body?.transactionId as string}/occurrences/2026-11-05/settlement`;
 
     const undone = await call('DELETE', url, ALICE);
 
@@ -389,9 +390,10 @@ describe('transaction routes (HTTP)', () => {
   it('C40 DELETE returns 204 and the stopped dates leave the real listing', async () => {
     const id = await createFor(ALICE, monthly());
     await call('PUT', `/transactions/${id}/occurrences/2026-11-05/settlement`, ALICE, {});
-    await call('PUT', `/transactions/${id}/occurrences/2027-02-05/settlement`, ALICE, {});
+    const december = (await call('GET', '/transactions?month=2026-12', ALICE)).body?.occurrences as Record<string, unknown>[];
+    const piece = december[0]?.transactionId as string;
 
-    const stopped = await call('DELETE', `/transactions/${id}/occurrences/2027-01-05`, ALICE);
+    const stopped = await call('DELETE', `/transactions/${piece}/occurrences/2027-01-05`, ALICE);
 
     expect(stopped.status).toBe(204);
     expect(await amountsIn('2026-11')).toEqual([['2026-11-05', '20', 'settled']]);
@@ -455,15 +457,15 @@ describe('transaction routes (HTTP)', () => {
     ]);
   });
 
-  it('MB21 PATCH date on a settled series occurrence answers 409', async () => {
+  it('MB21 PATCH date on a settled former occurrence moves it alone (AD-017)', async () => {
     const id = await createFor(ALICE, monthly());
-    await call('PUT', `/transactions/${id}/occurrences/2026-12-05/settlement`, ALICE, {});
+    const settled = await call('PUT', `/transactions/${id}/occurrences/2026-12-05/settlement`, ALICE, {});
+    const oneOff = settled.body?.transactionId as string;
 
-    const response = await call('PATCH', `/transactions/${id}/occurrences/2026-12-05`, ALICE, { date: '2026-12-20' });
+    const response = await call('PATCH', `/transactions/${oneOff}/occurrences/2026-12-05`, ALICE, { date: '2026-12-20' });
 
-    expect(response.status).toBe(409);
-    expect(response.body?.detail).toMatch(/settled/);
-    expect(await amountsIn('2026-12')).toEqual([['2026-12-05', '20', 'settled']]);
+    expect(response.status).toBe(200);
+    expect(await amountsIn('2026-12')).toEqual([['2026-12-20', '20', 'settled']]);
     expect(await amountsIn('2027-01')).toEqual([['2027-01-05', '20', 'forecast']]);
   });
 

@@ -5,7 +5,7 @@ meta {
 }
 
 put {
-  url: {{baseUrl}}/transactions/{{ownedTransactionId}}/occurrences/2026-11-05/settlement
+  url: {{baseUrl}}/transactions/{{ownedTransactionId}}/occurrences/2026-12-05/settlement
   body: json
   auth: none
 }
@@ -17,4 +17,9 @@ body:json {
 assert {
   res.status: eq 200
   res.body.status: eq settled
+}
+
+script:post-response {
+  // Settling the last instalment splits it out as a one-off; November stays in the series.
+  bru.setVar("ownedSettledId", res.body.transactionId);
 }

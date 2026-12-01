@@ -27,6 +27,14 @@ export interface NewTransaction {
   values: TransactionValues;
   /** Exclusive end of the schedule; omitted for an open schedule. */
   stopDate?: string | null;
+  /** First date of a later piece of a split series (AD-017); the first revision starts on it. */
+  fromDate?: string | null;
+  notes?: string | null;
+  formerInstalment?: { number: number; total: number } | null;
+  /** Changes planned after the first revision, ascending. */
+  laterRevisions?: { effectiveFrom: string; values: TransactionValues }[];
+  /** Settles the first occurrence with these values. */
+  settlement?: TransactionValues;
 }
 
 export interface ITransactionRepository {
@@ -54,6 +62,13 @@ export interface ITransactionRepository {
    * and creates `next`, as one unit. Returns the new series.
    */
   shiftSeries(id: string, fromDate: string, next: NewTransaction): TransactionBundle;
+  /**
+   * Splits a series at `date` as one unit: removes the transaction when `date` is its first
+   * occurrence, otherwise ends it there (as `stopFrom`), then creates `pieces`. Returns them in order.
+   */
+  splitSeries(id: string, date: string, removeWhole: boolean, pieces: NewTransaction[]): TransactionBundle[];
+  /** Replaces the notes shared by every occurrence of the transaction. */
+  updateNotes(id: string, notes: string | null): void;
   insertSettlement(input: { transactionId: string; occurrenceDate: string } & TransactionValues): void;
   updateSettlement(transactionId: string, occurrenceDate: string, values: TransactionValues): void;
   deleteSettlement(transactionId: string, occurrenceDate: string): void;
@@ -82,13 +97,28 @@ export class TransactionRepository implements ITransactionRepository {
         instalmentStartNumber: input.instalment?.startNumber ?? null,
         instalmentTotal: input.instalment?.total ?? null,
         stopDate: input.stopDate ?? null,
+        fromDate: input.fromDate ?? null,
+        notes: input.notes ?? null,
+        formerInstalmentNumber: input.formerInstalment?.number ?? null,
+        formerInstalmentTotal: input.formerInstalment?.total ?? null,
         createdAt: now,
         updatedAt: now,
       })
       .run();
+    const first = input.fromDate ?? input.startDate;
     tx.insert(transactionRevisionTable)
-      .values({ transactionId: id, effectiveFrom: input.startDate, ...input.values })
+      .values({ transactionId: id, effectiveFrom: first, ...input.values })
       .run();
+    for (const revision of input.laterRevisions ?? []) {
+      tx.insert(transactionRevisionTable)
+        .values({ transactionId: id, effectiveFrom: revision.effectiveFrom, ...revision.values })
+        .run();
+    }
+    if (input.settlement) {
+      tx.insert(transactionSettlementTable)
+        .values({ transactionId: id, occurrenceDate: first, ...input.settlement, settledAt: now })
+        .run();
+    }
   }
 
   getBundle(id: string): TransactionBundle | null {
@@ -216,7 +246,7 @@ export class TransactionRepository implements ITransactionRepository {
     const nextId = uuidv4();
     this.db.transaction((tx) => {
       const row = tx.select().from(transactionTable).where(eq(transactionTable.id, id)).get();
-      if (row?.startDate === fromDate) tx.delete(transactionTable).where(eq(transactionTable.id, id)).run();
+      if (row?.startDate === fromDate || row?.fromDate === fromDate) tx.delete(transactionTable).where(eq(transactionTable.id, id)).run();
       else this.stopWithin(tx, id, fromDate);
       this.insertTransaction(tx, nextId, next);
     });
@@ -224,6 +254,28 @@ export class TransactionRepository implements ITransactionRepository {
     const created = this.getBundle(nextId);
     if (!created) throw new Error('Failed to shift the series');
     return created;
+  }
+
+  splitSeries(id: string, date: string, removeWhole: boolean, pieces: NewTransaction[]): TransactionBundle[] {
+    const ids = pieces.map(() => uuidv4());
+    this.db.transaction((tx) => {
+      if (removeWhole) tx.delete(transactionTable).where(eq(transactionTable.id, id)).run();
+      else this.stopWithin(tx, id, date);
+      pieces.forEach((piece, i) => this.insertTransaction(tx, ids[i] as string, piece));
+    });
+    return ids.map((pieceId) => {
+      const created = this.getBundle(pieceId);
+      if (!created) throw new Error('Failed to split the series');
+      return created;
+    });
+  }
+
+  updateNotes(id: string, notes: string | null): void {
+    this.db
+      .update(transactionTable)
+      .set({ notes, updatedAt: new Date() })
+      .where(eq(transactionTable.id, id))
+      .run();
   }
 
   deleteTransaction(id: string): void {
@@ -279,6 +331,12 @@ export class TransactionRepository implements ITransactionRepository {
           ? { startNumber: row.instalmentStartNumber, total: row.instalmentTotal }
           : null,
       stopDate: row.stopDate,
+      fromDate: row.fromDate,
+      notes: row.notes,
+      formerInstalment:
+        row.formerInstalmentNumber !== null && row.formerInstalmentTotal !== null
+          ? { number: row.formerInstalmentNumber, total: row.formerInstalmentTotal }
+          : null,
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
     };

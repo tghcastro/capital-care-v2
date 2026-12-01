@@ -110,8 +110,11 @@ describe('Settle with a different amount', () => {
   });
 
   it('SD11 undoing the December settlement brings back 60 and its balance', async () => {
-    expect((await call('PUT', settlement(), { amount: '72.35' })).status).toBe(200);
-    expect((await call('DELETE', settlement())).status).toBe(200);
+    const settled = await call('PUT', settlement(), { amount: '72.35' });
+    expect(settled.status).toBe(200);
+    // The settled occurrence is now its own one-off (AD-017): undo it through its own id.
+    const oneOff = settled.body?.transactionId as string;
+    expect((await call('DELETE', `/transactions/${oneOff}/occurrences/${DECEMBER}/settlement`)).status).toBe(200);
 
     expect(await only('2026-12')).toMatchObject({ amount: '60', status: 'forecast' });
     const december = await balance('2026-12');

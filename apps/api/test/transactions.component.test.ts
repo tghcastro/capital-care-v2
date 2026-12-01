@@ -155,14 +155,19 @@ describe('API app: transactions', () => {
         'date',
         'description',
         'instalment',
+        'notes',
         'recurrence',
+        'series',
         'status',
+        'totals',
         'transactionId',
         'type',
       ].sort(),
     );
     const settled = await call('PUT', `/transactions/${id}/occurrences/2026-11-05/settlement`, {});
-    expect(settled.body).toMatchObject({ status: 'settled', transactionId: id, date: '2026-11-05' });
+    // Settling an occurrence of a series splits it out as a one-off with its own id (AD-017).
+    expect(settled.body).toMatchObject({ status: 'settled', series: false, date: '2026-11-05' });
+    expect(settled.body?.transactionId).not.toBe(id);
     const singular = await fetch(`${base}/transaction?month=2026-11`, { headers: { 'x-user-id': ALICE } });
     expect(singular.status).toBe(404);
 

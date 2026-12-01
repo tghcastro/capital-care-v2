@@ -17,6 +17,9 @@ export function occ(over: Partial<Occurrence> = {}): Occurrence {
     recurrence: null,
     instalment: null,
     status: 'forecast',
+    notes: null,
+    series: Boolean(over.recurrence ?? over.instalment),
+    totals: null,
     ...over,
   };
 }

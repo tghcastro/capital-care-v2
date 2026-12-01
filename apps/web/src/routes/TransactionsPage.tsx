@@ -6,6 +6,7 @@ import { FilterPanel, type PanelValues } from '../features/ledger/FilterPanel';
 import { groupByDay, NONE } from '../features/transaction/ledgerView';
 import { QuickAdd } from '../features/transaction/QuickAdd';
 import { SettleAmount } from '../features/transaction/SettleAmount';
+import { TransactionDetails } from '../features/transaction/TransactionDetails';
 import { api, CURRENT_USER } from '../lib/api';
 import { groupTitle, monthOf, shiftMonth } from '../lib/dates';
 import { formatAmount } from '../lib/money';
@@ -51,6 +52,8 @@ export function TransactionsPage() {
   const [settleError, setSettleError] = useState<string | null>(null);
   /** The occurrence whose settled amount is being entered, as `<transactionId>-<date>`. */
   const [entering, setEntering] = useState<string | null>(null);
+  /** The occurrences whose details are shown, as `<transactionId>-<date>`. */
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
 
   const filters = useMemo(
     () => ({ categoryIds: apiIds(categoryFilter), accountIds: apiIds(accountFilter) }),
@@ -290,7 +293,29 @@ export function TransactionsPage() {
                               </span>
                             </p>
                           </div>
-                          {item.recurrence || item.instalment ? (
+                          <button
+                            type="button"
+                            aria-label={
+                              open.has(`${item.transactionId}-${item.date}`)
+                                ? 'Hide details'
+                                : 'Show details'
+                            }
+                            title={
+                              open.has(`${item.transactionId}-${item.date}`)
+                                ? 'Hide details'
+                                : 'Show details'
+                            }
+                            aria-expanded={open.has(`${item.transactionId}-${item.date}`)}
+                            onClick={() =>
+                              setOpen(toggled(open, `${item.transactionId}-${item.date}`))
+                            }
+                            className="rounded-full px-2 text-sm font-bold text-muted hover:text-primary"
+                          >
+                            <span aria-hidden="true">
+                              {open.has(`${item.transactionId}-${item.date}`) ? '▴' : '▾'}
+                            </span>
+                          </button>
+                          {item.series ? (
                             <span
                               role="img"
                               aria-label="Recurring"
@@ -356,6 +381,18 @@ export function TransactionsPage() {
                                   { onSuccess: () => setEntering(null) }
                                 )
                               }
+                            />
+                          ) : null}
+                          {open.has(`${item.transactionId}-${item.date}`) ? (
+                            <TransactionDetails
+                              item={item}
+                              categoryName={
+                                categoryNames.get(item.categoryId ?? NONE) ?? 'Uncategorized'
+                              }
+                              accountName={accountNames.get(item.accountId ?? NONE) ?? 'Unassigned'}
+                              categories={categories.data ?? []}
+                              accounts={accounts.data ?? []}
+                              onChanged={() => void refresh()}
                             />
                           ) : null}
                         </li>
