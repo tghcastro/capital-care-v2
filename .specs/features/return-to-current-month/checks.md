@@ -64,7 +64,7 @@ Proof: run web | ✓ TransactionsPage > loads the month picked in the date filte
 ## Handoff
 
 - **Settled mid-build:** none
-- **Dispatched:** none yet
+- **Dispatched:** Verifier at `182f5a1` - returned, PASS, no findings (no screens sub-agent: no criterion cites a capture)
 - **Boundary:** C1-C7 green at the build commit (`pnpm exec vitest run --project web apps/web/src/routes/__test__/currentMonth.test.tsx`: 7 passed); type-check, lint and build green
 - **Abandoned:** a single `setTimeout` to the first day of the next month - a month can be longer than the 2^31 ms (about 24.8 days) a browser timer can wait, so the hook waits for the next local midnight and checks again
 - **Walked:** not done - starting the API and a browser on this runner needs permissions the Ship run does not have. No capture binds this screen, so no picture is owed; every gesture (Current month from another month, with filters, while disabled, past midnight, after the page becomes visible) is performed by the Testing Library tests of C1-C6 on the real `TransactionsPage`. The owner reaches the control as the "Current month" button after the "›" (Next month) button in the month bar at the top of the transactions page.
