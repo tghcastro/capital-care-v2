@@ -190,8 +190,8 @@ Optional multi-line notes, shared by every occurrence of a series and copied whe
 
 26. WHEN the owner deletes a one-off, forecast or settled THEN the system SHALL answer 204 and no month SHALL list it
     - "New office chair" settled on 2026-11-10, delete → November 2026 lists nothing on 2026-11-10
-27. WHEN the owner ends a series from an occurrence THEN that occurrence and every later one of the series SHALL be gone, earlier ones SHALL stay, and former occurrences settled out of it SHALL stay
-    - "Sofa" with 2027-10-10 settled, end from 2027-09-10 → September, November and December 2027 list nothing; October lists "Sofa" settled; July lists instalment 7 of 12
+27. WHEN the owner ends a series from an occurrence THEN that occurrence and every later one of its piece SHALL be gone, earlier ones SHALL stay, and former occurrences settled out of it and later pieces of a split series SHALL stay (AD-019)
+    - "Sofa" with 2027-10-10 settled, end from 2027-09-10 → September 2027 lists nothing; October lists "Sofa" settled; November and December list instalments 11 and 12; July lists instalment 7 of 12
 28. WHEN migration 0004 runs THEN every settlement of a recurring or instalment series SHALL be deleted and settlements of one-offs SHALL stay
     - before: monthly "Gym" settled on 2026-11-05 and one-off "New office chair" settled → after: "Gym" 2026-11-05 forecast, the chair settled
 
@@ -229,6 +229,7 @@ Optional multi-line notes, shared by every occurrence of a series and copied whe
 | --- | --- | --- | --- |
 | Existing settlements of series | deleted by migration 0004 | AD-017 | y |
 | A change in an earlier piece reaching later pieces | it does not | AD-018 | y |
+| Ending a series reaching later pieces | it does not | AD-019 | y |
 | Label of a settled former instalment | kept as "n of N", no totals | PRD open question 1; user chose "Keep both" | y |
 | N after a series is ended | the last instalment that still exists | PRD open question 2; user chose "Keep both" | y |
 | Notes in Quick Add | optional multi-line field | user chose "Quick Add and Edit form" | y |

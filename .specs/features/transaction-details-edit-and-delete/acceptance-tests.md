@@ -178,8 +178,9 @@ Feature: Deleting a one-off and ending a series
     And today is 2027-07-01
     And I settled "Sofa" on 2027-10-10 (instalment 10)
     When I end "Sofa" from 2027-09-10 (instalment 9) and confirm
-    Then September, November and December 2027 show nothing
+    Then September 2027 shows nothing
     And October 2027 still shows "Sofa" as Settled
+    And November and December 2027 still show "Sofa" as instalments 11 and 12, Forecast
 
   Scenario: Ending a series asks me first
     Given I have a monthly transaction "Gym" of 50,00 starting 2026-11-05
