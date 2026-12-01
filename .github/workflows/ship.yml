@@ -2,28 +2,25 @@
 # Claude Code plans, builds, verifies, opens the pull request and turns on auto-merge, acting as the
 # agent's own account `tghcastro-bot` through its token. See docs/operations/ship.md and ADR-010.
 #
-# Started in two ways (CAP-39, CAP-44):
-# - on a push to main that approves a PRD: the merge of the PRD pull request is the approval. The
-#   `resolve` job (scripts/ship_trigger.py) finds each .prd/*.md the push made approved and its CAP-n,
-#   and logs why any other change under .prd/ starts nothing. The agent does not run in this push
-#   run: claude-code-action rejects the `push` event. Instead `resolve` starts this workflow again
-#   by `workflow_dispatch` (with GITHUB_TOKEN), once per push, with the approved issues, their PRDs
-#   and the login that merged (`merged_by`). That dispatched run, started by github-actions[bot],
-#   runs the agent;
+# Started by `workflow_dispatch` only, in two ways (CAP-39, CAP-44):
+# - after a PRD merge, by the Ship trigger workflow (ship-trigger.yml), which finds the PRDs the push
+#   approved and passes their issue codes, PRD paths and the login that merged (`merged_by`). That
+#   run's actor is github-actions[bot];
 # - by hand (Actions tab -> Ship -> Run workflow) with the issue code, to resume after a stop.
 # Either way only an approver listed in .github/human-approval.json starts a run: the merger when
-# the run was dispatched by this workflow (actor github-actions[bot]), else the person who started
-# it. `merged_by` is trusted only from github-actions[bot], so setting it by hand gets past nothing.
+# the actor is github-actions[bot], else the person who started it. `merged_by` is trusted only from
+# github-actions[bot], so setting it by hand gets past nothing.
 #
 # Secrets: AGENT_GITHUB_TOKEN (the bot's fine-grained token), LINEAR_API_KEY (stop messages and the
 # run summary on the issue), CLAUDE_CODE_OAUTH_TOKEN (shared with code-review).
 
 name: Ship
+run-name: >-
+  ${{ github.actor == 'github-actions[bot]' && inputs.merged_by != ''
+  && format('Ship {0} (merged by {1})', inputs.issue, inputs.merged_by)
+  || format('Ship {0} (started by {1})', inputs.issue, github.actor) }}
 
 on:
-  push:
-    branches: [main]
-    paths: ['.prd/**']
   workflow_dispatch:
     inputs:
       issue:
@@ -31,12 +28,12 @@ on:
         required: true
         type: string
       prd:
-        description: 'Set by a PRD merge: the PRD path of each issue, in the same order. Leave empty'
+        description: 'Set by the Ship trigger after a PRD merge: the PRD path of each issue, in the same order. Leave empty'
         required: false
         type: string
         default: ''
       merged_by:
-        description: 'Set by a PRD merge: who merged the PRD. Leave empty (ignored on a run started by hand)'
+        description: 'Set by the Ship trigger after a PRD merge: who merged the PRD. Leave empty (ignored on a run started by hand)'
         required: false
         type: string
         default: ''
@@ -53,42 +50,21 @@ env:
   PYTHONDONTWRITEBYTECODE: '1'
 
 jobs:
-  # Which issues this run ships: the inputs of a dispatched run (by hand or after a merge). On a
-  # push to main, it finds the PRDs the push approved and starts one dispatched run for them; the
-  # push run itself ships nothing.
+  # Which issues this run ships: one entry per issue code of the inputs.
   resolve:
     name: resolve
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    permissions:
-      contents: read
-      actions: write # start the dispatched run after a PRD merge
     outputs:
       runs: ${{ steps.runs.outputs.runs }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: ${{ github.event_name == 'push' }}
-        with:
-          fetch-depth: 0 # the diff from the commit before the push
-          persist-credentials: false
       - name: Find the issues to ship
         id: runs
         env:
-          EVENT: ${{ github.event_name }}
-          BEFORE: ${{ github.event.before }}
-          AFTER: ${{ github.sha }}
-          ACTOR: ${{ github.actor }}
           ISSUE: ${{ inputs.issue }}
           PRD: ${{ inputs.prd }}
           RELEASE: ${{ inputs.release && 'true' || 'false' }}
         run: |
-          if [ "$EVENT" = "push" ]; then
-            approved="$(python3 scripts/ship_trigger.py --before "$BEFORE" --after "$AFTER" --actor "$ACTOR")"
-            echo "Approved by this push: $approved"
-            echo "approved=$approved" >> "$GITHUB_OUTPUT"
-            echo "runs=[]" >> "$GITHUB_OUTPUT" # the dispatched run ships them
-            exit 0
-          fi
           # One entry per issue code; the PRD paths, when given, pair with the codes by position.
           runs="$(jq -cn --arg issues "$ISSUE" --arg prds "$PRD" --argjson release "$RELEASE" '
             ($issues | [splits("\\s+")] | map(select(. != ""))) as $i
@@ -101,27 +77,10 @@ jobs:
           echo "Runs to start: $runs"
           echo "runs=$runs" >> "$GITHUB_OUTPUT"
 
-      # claude-code-action does not accept the `push` event, so the agent runs in a new run of this
-      # workflow, started by `workflow_dispatch`. One run for all the PRDs of the push: its matrix
-      # runs them one after the other (GitHub keeps only one waiting run per concurrency group, so
-      # one run per PRD could cancel each other). A dispatch made with GITHUB_TOKEN starts a run.
-      - name: Start the Ship run for the approved PRDs
-        if: ${{ github.event_name == 'push' && steps.runs.outputs.approved != '[]' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          APPROVED: ${{ steps.runs.outputs.approved }}
-          ACTOR: ${{ github.actor }}
-        run: |
-          issues="$(jq -r 'map(.issue) | join(" ")' <<< "$APPROVED")"
-          prds="$(jq -r 'map(.prd) | join(" ")' <<< "$APPROVED")"
-          gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/workflows/ship.yml/dispatches" \
-            -f ref=main -f "inputs[issue]=${issues}" -f "inputs[prd]=${prds}" -f "inputs[merged_by]=${ACTOR}"
-          echo "::notice::Started a Ship run for ${issues}, merged by ${ACTOR}. See the runs of the Ship workflow started by github-actions[bot]."
-
   ship:
     name: ship ${{ matrix.run.issue }}
     needs: resolve
-    if: ${{ github.event_name == 'workflow_dispatch' && needs.resolve.outputs.runs != '[]' }}
+    if: ${{ needs.resolve.outputs.runs != '[]' }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     strategy:
