@@ -9,6 +9,7 @@ import { SettleAmount } from '../features/transaction/SettleAmount';
 import { api, CURRENT_USER } from '../lib/api';
 import { groupTitle, monthOf, shiftMonth } from '../lib/dates';
 import { formatAmount } from '../lib/money';
+import { useCurrentMonth } from '../lib/useCurrentMonth';
 
 const MONTH_NAMES = [
   'January',
@@ -43,6 +44,7 @@ function errorText(error: unknown): string {
 
 export function TransactionsPage() {
   const queryClient = useQueryClient();
+  const currentMonth = useCurrentMonth();
   const [month, setMonth] = useState(() => monthOf(new Date()));
   const [categoryFilter, setCategoryFilter] = useState<ReadonlySet<string>>(new Set());
   const [accountFilter, setAccountFilter] = useState<ReadonlySet<string>>(new Set());
@@ -167,6 +169,13 @@ export function TransactionsPage() {
               onClick={() => setMonth(shiftMonth(month, 1))}
             >
               ›
+            </Button>
+            <Button
+              variant="outline"
+              disabled={month === currentMonth}
+              onClick={() => setMonth(currentMonth)}
+            >
+              Current month
             </Button>
           </Card>
           <QuickAdd
