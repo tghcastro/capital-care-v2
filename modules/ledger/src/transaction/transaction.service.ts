@@ -227,17 +227,19 @@ export class TransactionService {
     const moving = patch.date !== undefined && patch.date !== date;
     if (moving && this.isSeries(bundle)) return this.shiftSeries(bundle, date, patch);
 
+    const settlement = bundle.settlements.find((s) => s.occurrenceDate === date);
+    const base: TransactionValues = settlement ?? this.valuesOn(bundle, date);
+
+    // Only real changes count: a field sent with its current value neither changes nor splits.
+    const current: Record<string, unknown> = { ...base, date, notes: bundle.definition.notes };
     const changed = Object.entries(patch).filter(
-      ([key, value]) => value !== undefined && !(key === 'date' && !moving),
+      ([key, value]) => value !== undefined && value !== current[key],
     );
     if (changed.length === 0) return this.occurrenceOn(bundle, date);
     if (changed.every(([key]) => key === 'notes') && patch.notes !== undefined) {
       this.repository.updateNotes(id, patch.notes);
       return this.occurrenceOn(this.requireBundle(userId, id), date);
     }
-
-    const settlement = bundle.settlements.find((s) => s.occurrenceDate === date);
-    const base: TransactionValues = settlement ?? this.valuesOn(bundle, date);
     const next: TransactionValues = {
       description: patch.description ?? base.description,
       categoryId: patch.categoryId ?? base.categoryId,

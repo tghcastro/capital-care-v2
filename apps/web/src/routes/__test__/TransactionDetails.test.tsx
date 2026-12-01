@@ -122,6 +122,16 @@ describe('Transaction details page', () => {
     expect(within(form).getByLabelText('Notes')).toHaveValue('Bank: ACME');
   });
 
+  it('the edit form offers no empty Category or Account the API would refuse', async () => {
+    mockApi({ occurrences: [carLoan()] });
+    renderPage();
+    const row = await openDetails('Car loan');
+    await user().click(within(row).getByRole('button', { name: 'Edit' }));
+    const form = within(row).getByRole('form', { name: 'Edit transaction' });
+    expect(within(form).getByRole('option', { name: 'Uncategorized' })).toBeDisabled();
+    expect(within(form).getByRole('option', { name: 'Unassigned' })).toBeDisabled();
+  });
+
   it('TD31 the form says what a change reaches', async () => {
     mockApi({ occurrences: [condo(), dentist()] });
     renderPage();

@@ -186,7 +186,7 @@ export function TransactionDetails({
                 value={editing.categoryId}
                 onChange={(e) => set('categoryId')(e.target.value)}
               >
-                <option value="">Uncategorized</option>
+                <option value="" disabled>Uncategorized</option>
                 {flattenTree(categories).map((row) => (
                   <option key={row.item.id} value={row.item.id}>
                     {indented(row)}
@@ -200,7 +200,7 @@ export function TransactionDetails({
                 value={editing.accountId}
                 onChange={(e) => set('accountId')(e.target.value)}
               >
-                <option value="">Unassigned</option>
+                <option value="" disabled>Unassigned</option>
                 {accounts.map((a) => (
                   <option key={a.id} value={a.id}>
                     {a.name}

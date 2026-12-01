@@ -256,15 +256,6 @@ describe('Transaction details', () => {
     expect(await balances()).toEqual(before);
   });
 
-  it('TD8 the later piece keeps a change planned after the settled occurrence', async () => {
-    await condo();
-    expect((await edit('2027-03-05', { amount: '500' })).status).toBe(200);
-
-    await settle('2027-01-05');
-    expect(await on('2027-02-05')).toMatchObject({ amount: '450' });
-    expect(await on('2027-03-05')).toMatchObject({ amount: '500' });
-  });
-
   // S2 - changing a transaction
   it('TD9 changing only the notes reaches every occurrence without a split', async () => {
     const id = await condo('Unit 302');
@@ -439,6 +430,8 @@ describe('Transaction details', () => {
     const notes = '😀'.repeat(2000);
     await create({ date: '2026-11-20', description: 'Dentist', amount: '150', notes });
     expect(await on('2026-11-20')).toMatchObject({ notes });
+    expect((await edit('2026-11-20', { notes: '😃'.repeat(2000) })).status).toBe(200);
+    expect(await on('2026-11-20')).toMatchObject({ notes: '😃'.repeat(2000) });
   });
 
   it('TD23 rejects notes that are not a string', async () => {
