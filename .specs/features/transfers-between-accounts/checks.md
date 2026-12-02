@@ -145,7 +145,7 @@ Proof: run node | ✓ transfer migration > TR29 migration 0006 makes every exist
 ## Handoff
 
 - **Settled mid-build:** none
-- **Dispatched:** none yet
-- **Boundary:** none yet
+- **Dispatched:** Verifier at `e5c27fa` (no screens sub-agent: no criterion cites a capture)
+- **Boundary:** C1-C29 green at `e5c27fa` (`proofs.md`: 39 pass, 0 fail)
 - **Abandoned:** none
-- **Walked:** none yet
+- **Walked:** 2026-12-02, the built app (`pnpm build`, API serving `apps/web/dist`) on a fresh database in a 1280 x 900 Chromium window, signed in as a seeded test user, with accounts Bank and Cash and category Savings. Quick add: Type "Transfer" showed "Destination account"; adding "Cash for trip" 200 Bank → Cash listed two rows, "Bank · Transfer to Cash · Savings" -200.00 and "Cash · Transfer from Bank · Savings" +200.00, day balance 0.00 and every summary total 0.00. "Mark as settled" on the Bank row showed both rows settled. "Show details" on the Cash row showed Type Transfer, From Bank, To Cash; "Delete" opened "This transaction is a transfer between accounts. Both sides will be deleted. Do you want to continue?" and confirming left "No transactions this month". At 375 x 800 `document.documentElement.scrollWidth` read 375. The owner reaches a transfer from Quick add (Type), and Delete or End series from the ▾ details of either side.
