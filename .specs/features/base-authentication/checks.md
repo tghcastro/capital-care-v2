@@ -213,7 +213,7 @@ Proof: `pnpm build && pnpm type-check && pnpm test`
 ## Handoff
 
 - **Settled mid-build:** none
-- **Dispatched:** Verifier at `2081568` (no screens sub-agent: no criterion cites a capture)
+- **Dispatched:** Verifier at `2081568` (no screens sub-agent: no criterion cites a capture); that run ended before its report, so a new Verifier at `073033b`
 - **Boundary:** C1-C47 built at `2e75818`
 - **Abandoned:** none
 - **Walked:** built app (`pnpm build`), `node dist/migrate.js` twice (second run applies nothing), `node dist/seed.js` twice (5 `created`, then 5 `skipped`), `node dist/main.js` with `WEB_DIST_PATH`: `GET /sign-in` 200 HTML; `GET /accounts` with no token 401 `Authentication required`; wrong password 401 `Invalid email or password`; sign-in 200 with `cc_refresh` (`Path=/auth; HttpOnly; SameSite=Strict; Max-Age=604800`); `POST /accounts` with the token 201 owned by the user's id; refresh 200; sign-out 204; refresh after sign-out 401; the log holds `auth.sign_in` failure/success and `auth.sign_out` lines with `u***1@capital-care.test`. No browser in this runner: the screens are proven by the page tests (C30-C41), and no capture binds them.
