@@ -14,6 +14,11 @@
 # The container always listens on 3000 internally; only the published host port differs
 # between the two services.
 #
+# Both need AUTH_JWT_SECRET (at least 32 characters) in .env, or the app refuses to start.
+# Create the test users inside the running container (CAP-5):
+#   docker compose --profile dev exec -e TEST_USER_PASSWORD_PREFIX=<prefix> capital-care-dev node dist/seed.js
+# DEV's database is in tmpfs, so seed again after every restart.
+#
 # Usage:
 #   docker compose --profile dev up --build     # DEV: build locally, clean DB every run
 #   docker compose --profile prod up -d         # PRD: pull PRD_IMAGE_TAG, persistent DB
@@ -35,6 +40,8 @@ services:
       PORT: "3000"
       DB_PATH: /app/data/capital-care.db
       ACCOUNT_LIMIT: "5"
+      # DEV is served over plain HTTP: the refresh cookie must not require HTTPS.
+      AUTH_COOKIE_SECURE: "false"
     ports:
       - "${DEV_PORT:-3000}:3000"
     # uid/gid match the non-root `node` user in the image (UID 1000) so it can create the

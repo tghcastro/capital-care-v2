@@ -23,7 +23,8 @@
 ## API Client
 
 - The typed `fetch` wrapper lives in `packages/shared`.
-- It is the **only** place that sets the acting-user header (`X-User-Id` today, a JWT later). Components, hooks, and routes never set it directly. See [security.md](./security.md#authentication).
+- It is the **only** place that sets `Authorization: Bearer <accessToken>`. Components, hooks, and routes never set it directly. See [security.md](./security.md#authentication). (History: before CAP-5 it sent an `X-User-Id` header instead.)
+- The access token is kept in memory only. At load the app restores the session through `POST /auth/refresh` (the `cc_refresh` cookie) and shows a loading state until it answers. After a `401` on a data request the client calls `/auth/refresh` once and repeats the request; if refresh answers `401`, the app shows `/sign-in` with `Session expired` and returns to the page afterwards.
 
 ## Module Resolution
 
@@ -33,10 +34,11 @@
 ## Same-Origin Serving
 
 - Web and API are served from one origin, so CORS is not needed (see [security.md](./security.md#cors)).
-- **DEV:** the Vite dev server proxies API requests to the API (today only `/health`, to `http://localhost:3000`, in `apps/web/vite.config.ts`).
+- **DEV:** the Vite dev server proxies API requests to the API (`/health`, `/auth` and the data routes, to `http://localhost:3000`, in `apps/web/vite.config.ts`).
 - **PRD (one image):** the web app ships inside the API image. The Docker build stage builds `apps/web`, and the runtime stage copies only `apps/web/dist` to `/app/public` (no web `node_modules`). Express serves it with `express.static` on the same port as the API. There is no second image and no nginx. Web and API share Zod schemas, so they are released together under one image and one version tag. Revisit a separate web image only if the web app needs a CDN, independent releases, or a different host.
 - **Configuration:** the directory comes from `WEB_DIST_PATH` (set to `/app/public` in the Dockerfile). When it is unset, as in local API development, the API serves no static files (see [architecture.md](./architecture.md#environment-configuration)).
-- **Routing order:** the static middleware is registered after the API routers, so it never shadows an API route. There is no SPA fallback yet: it arrives with client-side routing, together with a decision on how SPA routes avoid colliding with API routes.
+- **Routing order:** the static middleware is registered after the API routers, so it never shadows an API route.
+- **SPA routes:** the client routes `/sign-in` and `/settings/password` are listed explicitly in `apps/api`: `GET` on them answers `index.html` (`Cache-Control: no-cache`). There is no catch-all fallback, so a mistyped API path still answers `404`. A new client route is added to that list.
 - **Cache headers:** files under `/assets/` (hashed names) get `Cache-Control: public, max-age=31536000, immutable`; `index.html` gets `no-cache`.
 - **Security headers:** `helmet` is not wired in yet. When it is, its Content Security Policy must allow what Vite emits: external module scripts and stylesheets from the same origin, and no inline scripts.
 

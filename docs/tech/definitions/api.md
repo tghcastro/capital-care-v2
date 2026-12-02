@@ -7,7 +7,7 @@
 
 ## Routes
 
-- **REST**, flat plural-noun resources (`/accounts`, `/categories`, `/transactions`, `/users/:id`), scoped implicitly to the current user (via the interim `X-User-Id` header, later the JWT claim — see [security.md](./security.md)) rather than path-nested under `/users/:id/...`.
+- **REST**, flat plural-noun resources (`/accounts`, `/categories`, `/transactions`, `/users/:id`), scoped implicitly to the current user (via the `sub` claim of the `Authorization: Bearer` access token, which replaced the interim `X-User-Id` header in CAP-5 — see [security.md](./security.md)) rather than path-nested under `/users/:id/...`.
 - Standard HTTP verbs; `DELETE` physically removes the resource. There is no soft-delete behavior. Any retention requirement must be explicitly specified in the relevant business rules.
 - Filtering/pagination/sorting via query params (e.g. `?accountId=&categoryId=&page=&pageSize=&sort=-date`), not separate endpoints. `pageSize` defaults to 99 when omitted and must be a positive integer no greater than 999; reject invalid values rather than silently changing the requested size.
 - No API versioning for now (e.g. no `/v1` prefix) — revisit if/when a breaking change is needed.

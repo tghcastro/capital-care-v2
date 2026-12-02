@@ -1,0 +1,21 @@
+meta {
+  name: 02 Refresh without a session cookie
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseUrl}}/auth/refresh
+  body: none
+  auth: none
+}
+
+script:pre-request {
+  req.deleteHeader("Authorization");
+  req.deleteHeader("Cookie");
+}
+
+assert {
+  res.status: eq 401
+  res.body.type: eq UnauthorizedError
+}

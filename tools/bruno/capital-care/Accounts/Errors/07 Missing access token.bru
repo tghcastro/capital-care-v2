@@ -1,5 +1,5 @@
 meta {
-  name: 07 Missing X-User-Id
+  name: 07 Missing access token
   type: http
   seq: 7
 }
@@ -11,11 +11,11 @@ get {
 }
 
 script:pre-request {
-  req.deleteHeader("X-User-Id");
+  req.deleteHeader("Authorization");
 }
 
 assert {
   res.status: eq 401
   res.body.type: eq UnauthorizedError
-  res.body.detail: eq User ID required
+  res.body.detail: eq Authentication required
 }

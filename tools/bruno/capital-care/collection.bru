@@ -1,3 +1,31 @@
 headers {
-  X-User-Id: {{userId}}
+  Authorization: Bearer {{accessToken}}
+}
+
+script:pre-request {
+  // Before the first request of a run, sign in as two test users (created by the seed command,
+  // passwords `<TEST_USER_PASSWORD_PREFIX><n>`) and keep their access tokens: every request sends
+  // `Authorization: Bearer {{accessToken}}`; requests that act as another user send
+  // `{{otherAccessToken}}`.
+  if (!bru.getVar("accessToken")) {
+    const axios = require("axios");
+    const baseUrl = bru.getEnvVar("baseUrl");
+    const prefix = bru.getProcessEnv("TEST_USER_PASSWORD_PREFIX");
+    if (!prefix) throw new Error("Set TEST_USER_PASSWORD_PREFIX to the prefix the seed used");
+
+    const signIn = async (n) =>
+      (
+        await axios.post(baseUrl + "/auth/sign-in", {
+          email: "user" + n + "@capital-care.test",
+          password: prefix + n,
+        })
+      ).data;
+
+    const first = await signIn(1);
+    const other = await signIn(2);
+    bru.setVar("accessToken", first.accessToken);
+    bru.setVar("userId", first.user.id);
+    bru.setVar("otherAccessToken", other.accessToken);
+    bru.setVar("otherUserId", other.user.id);
+  }
 }
