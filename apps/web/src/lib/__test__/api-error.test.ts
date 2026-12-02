@@ -3,7 +3,11 @@ import { http, HttpResponse } from 'msw';
 import { describe, expect, it } from 'vitest';
 import { server } from '../../mocks/server';
 
-const client = createApiClient({ baseUrl: '', userId: 'alice' });
+const client = createApiClient({
+  baseUrl: '',
+  getAccessToken: () => 'test-token',
+  refreshAccessToken: () => Promise.resolve(null),
+});
 
 async function failure(): Promise<ApiError> {
   try {

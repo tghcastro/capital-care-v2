@@ -14,6 +14,7 @@ export default defineConfig({
     // Same-origin in development: the dev server forwards API calls to the API.
     proxy: {
       '/health': 'http://localhost:3000',
+      '/auth': 'http://localhost:3000',
       '/categories': 'http://localhost:3000',
       '/accounts': 'http://localhost:3000',
       '/transactions': 'http://localhost:3000',

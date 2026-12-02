@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { describe, expect, it } from 'vitest';
 import { server } from '../../mocks/server';
-import { mockApi, occ, renderPage } from './testkit';
+import { mockApi, occ, renderPage, TEST_BEARER } from './testkit';
 
 interface Kind {
   panel: string; // describe name
@@ -75,7 +75,7 @@ describe('categories panel description', () => {
         api.requests.push({
           method: 'PATCH',
           url: '/categories/c1',
-          userId: 'alice',
+          authorization: TEST_BEARER,
           body: await request.json(),
         });
         return HttpResponse.json({ id: 'c1', name: 'Food', description: null });
@@ -126,7 +126,7 @@ describe.each(kinds)('$panel', (k) => {
     server.use(
       http.post(k.path, async ({ request }) => {
         const body = (await request.json()) as { name: string };
-        api.requests.push({ method: 'POST', url: k.path, userId: 'alice', body });
+        api.requests.push({ method: 'POST', url: k.path, authorization: TEST_BEARER, body });
         const key = k.noun === 'category' ? 'categories' : 'accounts';
         api[key] = [...api[key], { id: 'new', name: body.name, description: null }] as never;
         return HttpResponse.json({ id: 'new', name: body.name }, { status: 201 });
@@ -152,7 +152,7 @@ describe.each(kinds)('$panel', (k) => {
         api.requests.push({
           method: 'PATCH',
           url: `${k.path}/${k.firstId}`,
-          userId: 'alice',
+          authorization: TEST_BEARER,
           body,
         });
         const key = k.noun === 'category' ? 'categories' : 'accounts';

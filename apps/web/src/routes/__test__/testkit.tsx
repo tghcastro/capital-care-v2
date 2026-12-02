@@ -1,7 +1,9 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { Account, Category, MonthBalance, Occurrence } from '@capital-care/shared';
 import { render } from '@testing-library/react';
+import { MemoryRouter } from 'react-router';
 import { http, HttpResponse } from 'msw';
+import { resetSession } from '../../lib/session';
 import { server } from '../../mocks/server';
 import { TransactionsPage } from '../TransactionsPage';
 
@@ -42,7 +44,8 @@ export interface ApiState {
   categoryBalance: MonthBalance;
   categories: Category[];
   accounts: Account[];
-  requests: { method: string; url: string; userId: string | null; body: unknown }[];
+  /** `authorization` is the Authorization header the request carried. */
+  requests: { method: string; url: string; authorization: string | null; body: unknown }[];
 }
 
 /** Answers every endpoint the page uses from `state`; later `server.use` calls override it. */
@@ -63,7 +66,7 @@ export function mockApi(partial: Partial<ApiState> = {}): ApiState {
     state.requests.push({
       method: request.method,
       url: new URL(request.url).pathname + new URL(request.url).search,
-      userId: request.headers.get('x-user-id'),
+      authorization: request.headers.get('authorization'),
       body,
     });
   };
@@ -98,11 +101,23 @@ export function mockApi(partial: Partial<ApiState> = {}): ApiState {
   return state;
 }
 
+/** The access token of the signed-in test user, as the page holds it in memory. */
+export const TEST_TOKEN = 'test-token';
+export const TEST_BEARER = `Bearer ${TEST_TOKEN}`;
+
+/** Renders the transactions page for a signed-in user (alice). */
 export function renderPage(): void {
+  resetSession({
+    status: 'signed-in',
+    accessToken: TEST_TOKEN,
+    user: { id: 'u-alice', email: 'alice@capital-care.test', name: 'alice' },
+  });
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={queryClient}>
-      <TransactionsPage />
+      <MemoryRouter>
+        <TransactionsPage />
+      </MemoryRouter>
     </QueryClientProvider>
   );
 }
