@@ -11,7 +11,9 @@ interface FormValues {
   accountId: string;
   categoryId: string;
   amount: string;
-  type: 'receipt' | 'debit';
+  /** `transfer` swaps the Receipt/Debit choice for a destination account. */
+  type: 'receipt' | 'debit' | 'transfer';
+  destinationAccountId: string;
   repeat: 'none' | 'daily' | 'weekly' | 'monthly' | 'annually' | 'instalments';
   instalmentNumber: string;
   instalmentTotal: string;
@@ -25,8 +27,13 @@ function payloadOf(values: FormValues): Record<string, unknown> {
     categoryId: values.categoryId,
     accountId: values.accountId,
     amount: values.amount,
-    type: values.type,
   };
+  if (values.type === 'transfer') {
+    payload.kind = 'transfer';
+    payload.destinationAccountId = values.destinationAccountId;
+  } else {
+    payload.type = values.type;
+  }
   if (values.notes.trim() !== '') payload.notes = values.notes;
   if (values.repeat === 'instalments') {
     payload.instalment = {
@@ -44,6 +51,7 @@ const fieldOf: Record<string, keyof FormValues | 'root'> = {
   description: 'description',
   categoryId: 'categoryId',
   accountId: 'accountId',
+  destinationAccountId: 'destinationAccountId',
   amount: 'amount',
   type: 'type',
   recurrence: 'repeat',
@@ -82,6 +90,7 @@ function emptyValues(date: string): FormValues {
     categoryId: '',
     amount: '',
     type: 'debit',
+    destinationAccountId: '',
     repeat: 'none',
     instalmentNumber: '1',
     instalmentTotal: '2',
@@ -101,6 +110,7 @@ export function QuickAdd({ categories, accounts, defaultDate, onCreated }: Props
     formState: { errors, isSubmitting },
   } = useForm<FormValues>({ resolver, defaultValues: emptyValues(defaultDate) });
   const repeat = useWatch({ control, name: 'repeat' });
+  const type = useWatch({ control, name: 'type' });
 
   const submit = handleSubmit(async (values) => {
     setServerError(null);
@@ -117,7 +127,13 @@ export function QuickAdd({ categories, accounts, defaultDate, onCreated }: Props
   return (
     <Card className="px-5 py-3">
       <form aria-label="Quick add transaction" onSubmit={submit} noValidate className="space-y-3">
-        <div className="grid items-start gap-3 sm:grid-cols-2 lg:grid-cols-[9.5rem_minmax(0,1fr)_7rem_9.5rem_9.5rem_6.5rem_auto]">
+        <div
+          className={`grid items-start gap-3 sm:grid-cols-2 ${
+            type === 'transfer'
+              ? 'lg:grid-cols-[9.5rem_minmax(0,1fr)_7rem_9.5rem_9.5rem_6.5rem_9.5rem_auto]'
+              : 'lg:grid-cols-[9.5rem_minmax(0,1fr)_7rem_9.5rem_9.5rem_6.5rem_auto]'
+          }`}
+        >
           <Field label="Date" error={errors.date?.message}>
             <input type="date" className={inputClass} {...register('date')} />
           </Field>
@@ -151,8 +167,21 @@ export function QuickAdd({ categories, accounts, defaultDate, onCreated }: Props
             <select className={inputClass} {...register('type')}>
               <option value="debit">Debit</option>
               <option value="receipt">Credit</option>
+              <option value="transfer">Transfer</option>
             </select>
           </Field>
+          {type === 'transfer' ? (
+            <Field label="Destination account" error={errors.destinationAccountId?.message}>
+              <select className={inputClass} {...register('destinationAccountId')}>
+                <option value="">Select…</option>
+                {accounts.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          ) : null}
           <div className="flex gap-2 self-end sm:col-span-2 lg:col-span-1">
             <Button
               type="submit"

@@ -126,6 +126,7 @@ describe('TransactionService', () => {
       repository.definitions.set(id, {
         id,
         userId: ALICE,
+        kind: 'entry',
         startDate: '2026-11-05',
         recurrence: null,
         instalment: null,
@@ -142,6 +143,7 @@ describe('TransactionService', () => {
         description: 'Gym',
         categoryId: 'cat-1',
         accountId: 'acc-1',
+        destinationAccountId: null,
         type: 'debit',
         amount: '20',
       });
@@ -160,10 +162,13 @@ describe('TransactionService', () => {
 
     expect(nov).toEqual({
       transactionId: created.id,
+      kind: 'entry',
+      transfer: null,
       date: '2026-11-05',
       description: 'Condo fees',
       categoryId: 'cat-1',
       accountId: 'acc-1',
+      destinationAccountId: null,
       type: 'debit',
       amount: '20',
       recurrence: 'monthly',
@@ -284,6 +289,7 @@ describe('TransactionService', () => {
       description: 'Later plan',
       categoryId: 'cat-1',
       accountId: 'acc-1',
+      destinationAccountId: null,
       type: 'debit',
       amount: '30',
     });

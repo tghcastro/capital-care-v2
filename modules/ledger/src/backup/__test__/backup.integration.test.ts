@@ -284,7 +284,7 @@ describe('restore command', () => {
     migrateLedgerDatabase(dbPath);
 
     const migrated = open(dbPath);
-    expect((migrated.prepare('SELECT count(*) AS n FROM __drizzle_migrations').get() as { n: number }).n).toBe(6);
+    expect((migrated.prepare('SELECT count(*) AS n FROM __drizzle_migrations').get() as { n: number }).n).toBe(7);
     const columns = (migrated.prepare('PRAGMA table_info(category)').all() as { name: string }[]).map((c) => c.name);
     migrated.close();
     expect(columns).toContain('parentId');
@@ -332,7 +332,7 @@ describe('migrate command', () => {
     expect(err).toEqual([]);
     expect(fs.readdirSync(backupDir)).toEqual([PRE_MIGRATE]);
     expect(appliedMigrations(path.join(backupDir, PRE_MIGRATE))).toBe(3);
-    expect(appliedMigrations(dbPath)).toBe(6);
+    expect(appliedMigrations(dbPath)).toBe(7);
   });
 
   it('takes no backup when the database is up to date', async () => {
@@ -353,7 +353,7 @@ describe('migrate command', () => {
     const code = await runMigrateCommand(io(clock()));
 
     expect(code).toBe(0);
-    expect(appliedMigrations(dbPath)).toBe(6);
+    expect(appliedMigrations(dbPath)).toBe(7);
   });
 
   it('applies no migration when the backup fails', async () => {
@@ -382,5 +382,39 @@ describe('migrate command', () => {
       `Migrations failed: SQLITE_ERROR: near "DROP". The data before this step is in ${PRE_MIGRATE}.`,
     ]);
     expect(fs.readdirSync(backupDir)).toEqual([PRE_MIGRATE]);
+  });
+});
+
+describe('backup integration', () => {
+  it('TR28 a backup and restore keeps a transfer', async () => {
+    const db = open(dbPath);
+    db.exec(`
+      INSERT INTO account (id, userId, name, nameKey, createdAt, updatedAt) VALUES
+        ('bank', 'owner', 'Bank', 'bank', 0, 0),
+        ('cash', 'owner', 'Cash', 'cash', 0, 0);
+      INSERT INTO "transaction" (id, userId, kind, startDate, createdAt, updatedAt) VALUES
+        ('trip', 'owner', 'transfer', '2027-03-10', 0, 0);
+      INSERT INTO transaction_revision (transactionId, effectiveFrom, description, categoryId, accountId, destinationAccountId, type, amount) VALUES
+        ('trip', '2027-03-10', 'Cash for trip', NULL, 'bank', 'cash', 'debit', '200');
+    `);
+    db.close();
+    await runBackupCommand(io(clockOf('2026-11-26T12:00:00.000Z')));
+
+    const later = open(dbPath);
+    later.prepare('DELETE FROM "transaction" WHERE id = ?').run('trip');
+    later.close();
+    expect(await runRestoreCommand('capital-care-20261126T120000000Z.db', io(clockOf('2026-11-27T09:00:00.000Z')))).toBe(0);
+
+    const restored = open(dbPath);
+    try {
+      expect(restored.prepare('SELECT kind FROM "transaction" WHERE id = ?').get('trip')).toEqual({ kind: 'transfer' });
+      expect(
+        restored
+          .prepare('SELECT accountId, destinationAccountId FROM transaction_revision WHERE transactionId = ?')
+          .get('trip')
+      ).toEqual({ accountId: 'bank', destinationAccountId: 'cash' });
+    } finally {
+      restored.close();
+    }
   });
 });

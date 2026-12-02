@@ -5,10 +5,17 @@ export type Recurrence = 'daily' | 'weekly' | 'monthly' | 'annually';
 
 export interface Occurrence {
   transactionId: string;
+  /** `transfer`: one transaction listed as two sides, a debit in the source and a receipt in the destination. */
+  kind: 'entry' | 'transfer';
   date: string;
   description: string;
   categoryId: string | null;
+  /** The account of this side. */
   accountId: string | null;
+  /** Only for a transfer: its destination account. */
+  destinationAccountId: string | null;
+  /** Null for an entry; for a transfer, which side this is and the account on the other side. */
+  transfer: { side: 'source' | 'destination'; otherAccountId: string | null } | null;
   type: TransactionType;
   amount: string;
   recurrence: Recurrence | null;
@@ -26,6 +33,8 @@ export interface OccurrencePatch {
   description?: string;
   categoryId?: string;
   accountId?: string;
+  /** Only for a transfer. */
+  destinationAccountId?: string;
   amount?: string;
   type?: TransactionType;
   date?: string;

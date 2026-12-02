@@ -93,6 +93,7 @@ describe('Transaction details', () => {
       description: 'Condo fees',
       categoryId: 'cat-1',
       accountId: 'acc-1',
+      destinationAccountId: null,
       type: 'debit',
       amount: '500',
     });

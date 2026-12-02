@@ -5,6 +5,9 @@ import { groupByDay } from '../ledgerView';
 function occ(over: Partial<Occurrence>): Occurrence {
   return {
     transactionId: 't',
+    kind: 'entry',
+    destinationAccountId: null,
+    transfer: null,
     date: '2026-11-01',
     description: 'x',
     categoryId: 'c1',
