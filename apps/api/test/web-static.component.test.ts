@@ -86,6 +86,22 @@ describe('API app: web static files', () => {
     expect((await fetch(`${base}/does-not-exist`)).status).toBe(404);
   });
 
+  it('BA12 the client routes answer index.html and other paths 404', async () => {
+    process.env.WEB_DIST_PATH = path.join(dir, 'dist');
+    const base = await start();
+
+    for (const route of ['/sign-in', '/settings/password']) {
+      const response = await fetch(`${base}${route}`);
+      expect(response.status).toBe(200);
+      expect(response.headers.get('content-type')).toMatch(/^text\/html/);
+      expect(response.headers.get('cache-control')).toBe('no-cache');
+      expect(await response.text()).toBe('<!doctype html><title>Capital Care</title>');
+    }
+    expect((await fetch(`${base}/nowhere`)).status).toBe(404);
+    expect((await fetch(`${base}/settings`)).status).toBe(404);
+    expect((await fetch(`${base}/sign-in/extra`)).status).toBe(404);
+  });
+
   it('serves no static files when WEB_DIST_PATH is unset', async () => {
     Reflect.deleteProperty(process.env, 'WEB_DIST_PATH');
     const base = await start();
