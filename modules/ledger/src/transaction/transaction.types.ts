@@ -1,12 +1,18 @@
 export type TransactionType = 'receipt' | 'debit';
 export type Recurrence = 'daily' | 'weekly' | 'monthly' | 'annually';
 export type OccurrenceStatus = 'forecast' | 'settled';
+/** `transfer`: one transaction listed as two sides, a debit in the source account and a receipt in the destination. */
+export type TransactionKind = 'entry' | 'transfer';
 
 /** The values of one occurrence: what a user sees and can edit. */
 export interface TransactionValues {
   description: string;
   categoryId: string | null;
+  /** For a transfer, the source account. */
   accountId: string | null;
+  /** Only for a transfer: the account the money goes to; null for an entry. */
+  destinationAccountId: string | null;
+  /** A transfer is stored as `debit` (its source side). */
   type: TransactionType;
   /** Canonical decimal string, for example "229" or "0.5". */
   amount: string;
@@ -22,6 +28,7 @@ export interface InstalmentPlan {
 export interface TransactionDefinition {
   id: string;
   userId: string;
+  kind: TransactionKind;
   startDate: string;
   recurrence: Recurrence | null;
   instalment: InstalmentPlan | null;
@@ -62,6 +69,7 @@ export interface TransactionBundle {
 
 /** A transaction as returned on creation: its first occurrence's values. */
 export interface Transaction extends TransactionValues {
+  kind: TransactionKind;
   notes: string | null;
   id: string;
   userId: string;
@@ -79,8 +87,17 @@ export interface InstalmentTotals {
   left: string;
 }
 
+/** Which side of a transfer an occurrence is, and the account on the other side. */
+export interface TransferSide {
+  side: 'source' | 'destination';
+  otherAccountId: string | null;
+}
+
 export interface Occurrence extends TransactionValues {
   transactionId: string;
+  kind: TransactionKind;
+  /** Null for an entry. */
+  transfer: TransferSide | null;
   date: string;
   recurrence: Recurrence | null;
   instalment: { number: number; total: number } | null;

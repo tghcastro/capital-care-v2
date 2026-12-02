@@ -8,6 +8,9 @@ export const transactionTable = sqliteTable(
   {
     id: text('id').primaryKey(),
     userId: text('userId').notNull(),
+    // A transfer is one transaction listed as two sides: a debit in `accountId` (the source) and a
+    // receipt in `destinationAccountId`.
+    kind: text('kind', { enum: ['entry', 'transfer'] }).notNull().default('entry'),
     startDate: text('startDate').notNull(),
     frequency: text('frequency', { enum: ['daily', 'weekly', 'monthly', 'annually'] }),
     instalmentStartNumber: integer('instalmentStartNumber'),
@@ -39,6 +42,9 @@ export const transactionRevisionTable = sqliteTable(
     description: text('description').notNull(),
     categoryId: text('categoryId').references(() => categoryTable.id, { onDelete: 'set null' }),
     accountId: text('accountId').references(() => accountTable.id, { onDelete: 'set null' }),
+    destinationAccountId: text('destinationAccountId').references(() => accountTable.id, {
+      onDelete: 'set null',
+    }),
     type: text('type', { enum: ['receipt', 'debit'] }).notNull(),
     amount: text('amount').notNull(),
   },
@@ -58,6 +64,9 @@ export const transactionSettlementTable = sqliteTable(
     description: text('description').notNull(),
     categoryId: text('categoryId').references(() => categoryTable.id, { onDelete: 'set null' }),
     accountId: text('accountId').references(() => accountTable.id, { onDelete: 'set null' }),
+    destinationAccountId: text('destinationAccountId').references(() => accountTable.id, {
+      onDelete: 'set null',
+    }),
     type: text('type', { enum: ['receipt', 'debit'] }).notNull(),
     amount: text('amount').notNull(),
     settledAt: integer('settledAt', { mode: 'timestamp_ms' }).notNull(),

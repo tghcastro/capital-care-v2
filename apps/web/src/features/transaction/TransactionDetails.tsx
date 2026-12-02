@@ -1,4 +1,10 @@
-import type { Account, Category, Occurrence, OccurrencePatch } from '@capital-care/shared';
+import {
+  SAME_ACCOUNT_MESSAGE,
+  type Account,
+  type Category,
+  type Occurrence,
+  type OccurrencePatch,
+} from '@capital-care/shared';
 import { useState, type FormEvent } from 'react';
 import { Button, Dialog, Field, compactInput as inputClass } from '../../components/ui';
 import { api } from '../../lib/api';
@@ -28,18 +34,31 @@ interface FormValues {
   amount: string;
   type: 'receipt' | 'debit';
   categoryId: string;
+  /** For a transfer, its source account. */
   accountId: string;
+  /** Only for a transfer. */
+  destinationAccountId: string;
   date: string;
   notes: string;
 }
 
+/** A transfer's accounts, whichever side the row is: source first. */
+function transferAccounts(item: Occurrence): { source: string | null; destination: string | null } {
+  if (!item.transfer) return { source: item.accountId, destination: null };
+  return item.transfer.side === 'source'
+    ? { source: item.accountId, destination: item.transfer.otherAccountId }
+    : { source: item.transfer.otherAccountId, destination: item.accountId };
+}
+
 function valuesOf(item: Occurrence): FormValues {
+  const { source, destination } = transferAccounts(item);
   return {
     description: item.description,
     amount: item.amount,
     type: item.type,
     categoryId: item.categoryId ?? '',
-    accountId: item.accountId ?? '',
+    accountId: source ?? '',
+    destinationAccountId: destination ?? '',
     date: item.date,
     notes: item.notes ?? '',
   };
@@ -53,6 +72,9 @@ function changedFields(before: FormValues, after: FormValues): OccurrencePatch {
   if (after.type !== before.type) patch.type = after.type;
   if (after.categoryId !== before.categoryId) patch.categoryId = after.categoryId;
   if (after.accountId !== before.accountId) patch.accountId = after.accountId;
+  if (after.destinationAccountId !== before.destinationAccountId) {
+    patch.destinationAccountId = after.destinationAccountId;
+  }
   if (after.date !== before.date) patch.date = after.date;
   if (after.notes !== before.notes) patch.notes = after.notes;
   return patch;
@@ -76,10 +98,17 @@ export function TransactionDetails({
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const seriesForecast = item.series && item.status === 'forecast';
+  const isTransfer = item.transfer !== null;
+  const nameOf = (id: string | null) =>
+    (id && accounts.find((a) => a.id === id)?.name) || 'No account';
 
   const save = async (event: FormEvent) => {
     event.preventDefault();
     if (!editing) return;
+    if (isTransfer && editing.accountId !== '' && editing.accountId === editing.destinationAccountId) {
+      setError(SAME_ACCOUNT_MESSAGE);
+      return;
+    }
     const patch = changedFields(valuesOf(item), editing);
     if (Object.keys(patch).length === 0) {
       setEditing(null);
@@ -124,8 +153,18 @@ export function TransactionDetails({
         <Row term="Date" value={item.date} />
         <Row term="Description" value={item.description} />
         <Row term="Amount" value={formatAmount(item.amount)} />
-        <Row term="Type" value={item.type === 'receipt' ? 'Receipt' : 'Debit'} />
-        <Row term="Account" value={accountName} />
+        {isTransfer ? (
+          <>
+            <Row term="Type" value="Transfer" />
+            <Row term="From" value={nameOf(transferAccounts(item).source)} />
+            <Row term="To" value={nameOf(transferAccounts(item).destination)} />
+          </>
+        ) : (
+          <>
+            <Row term="Type" value={item.type === 'receipt' ? 'Receipt' : 'Debit'} />
+            <Row term="Account" value={accountName} />
+          </>
+        )}
         <Row term="Category" value={categoryName} />
         <Row term="Status" value={item.status === 'settled' ? 'Settled' : 'Forecast'} />
         {item.instalment ? (
@@ -170,16 +209,18 @@ export function TransactionDetails({
                 onChange={(e) => set('amount')(e.target.value)}
               />
             </Field>
-            <Field label="Type">
-              <select
-                className={inputClass}
-                value={editing.type}
-                onChange={(e) => set('type')(e.target.value)}
-              >
-                <option value="debit">Debit</option>
-                <option value="receipt">Receipt</option>
-              </select>
-            </Field>
+            {isTransfer ? null : (
+              <Field label="Type">
+                <select
+                  className={inputClass}
+                  value={editing.type}
+                  onChange={(e) => set('type')(e.target.value)}
+                >
+                  <option value="debit">Debit</option>
+                  <option value="receipt">Receipt</option>
+                </select>
+              </Field>
+            )}
             <Field label="Category">
               <select
                 className={inputClass}
@@ -208,6 +249,22 @@ export function TransactionDetails({
                 ))}
               </select>
             </Field>
+            {isTransfer ? (
+              <Field label="Destination account">
+                <select
+                  className={inputClass}
+                  value={editing.destinationAccountId}
+                  onChange={(e) => set('destinationAccountId')(e.target.value)}
+                >
+                  <option value="" disabled>No account</option>
+                  {accounts.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            ) : null}
             <Field label="Date">
               <input
                 type="date"
@@ -262,9 +319,13 @@ export function TransactionDetails({
       {confirming ? (
         <Dialog title={item.series ? 'End series' : 'Delete transaction'}>
           <p className="mb-4">
-            {item.series
-              ? `End this series from ${item.date}? This occurrence and every later one will be removed.`
-              : 'Delete this transaction? This cannot be undone.'}
+            {isTransfer
+              ? item.series
+                ? 'This transaction is a transfer between accounts. Both sides will be ended from this date. Do you want to continue?'
+                : 'This transaction is a transfer between accounts. Both sides will be deleted. Do you want to continue?'
+              : item.series
+                ? `End this series from ${item.date}? This occurrence and every later one will be removed.`
+                : 'Delete this transaction? This cannot be undone.'}
           </p>
           <div className="flex flex-wrap gap-2">
             <Button disabled={pending} onClick={() => void remove()}>

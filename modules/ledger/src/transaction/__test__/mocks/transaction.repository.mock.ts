@@ -19,6 +19,7 @@ export class InMemoryTransactionRepository implements ITransactionRepository {
     const definition: TransactionDefinition = {
       id: uuidv4(),
       userId: input.userId,
+      kind: input.kind ?? 'entry',
       startDate: input.startDate,
       recurrence: input.recurrence,
       instalment: input.instalment,

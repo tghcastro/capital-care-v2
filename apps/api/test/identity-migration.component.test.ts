@@ -90,7 +90,7 @@ describe('Identity migrations', () => {
     migrateAll(dbPath);
 
     const after = snapshot();
-    expect(after.ledgerMigrations).toBe(6);
+    expect(after.ledgerMigrations).toBe(7);
     expect(after.identityMigrations).toBe(1);
     expect(columnsOf('user').sort()).toEqual(
       ['created_at', 'email', 'id', 'last_login_at', 'name', 'password_hash', 'status', 'updated_at'],

@@ -51,16 +51,24 @@ export const recurrenceSchema = z.enum(
   'recurrence must be daily, weekly, monthly or annually',
 );
 
+export const SAME_ACCOUNT_MESSAGE = 'source and destination accounts must be different';
+
+/** An entry has a `type`; a transfer has a destination account different from its source and no `type`. */
 export const createTransactionSchema = z
   .object({
+    kind: z.enum(['entry', 'transfer'], 'kind must be entry or transfer').optional(),
     date: z
       .string('date is required')
       .refine(isValidDate, { message: 'date must be a real date written YYYY-MM-DD' }),
     description: descriptionSchema,
     categoryId: z.string('categoryId is required').min(1, 'categoryId is required'),
     accountId: z.string('accountId is required').min(1, 'accountId is required'),
+    destinationAccountId: z
+      .string('destinationAccountId is required')
+      .min(1, 'destinationAccountId is required')
+      .optional(),
     amount: amountSchema,
-    type: z.enum(['receipt', 'debit'], 'type must be receipt or debit'),
+    type: z.enum(['receipt', 'debit'], 'type must be receipt or debit').optional(),
     recurrence: recurrenceSchema.optional(),
     instalment: z
       .object({
@@ -77,8 +85,24 @@ export const createTransactionSchema = z
       .optional(),
     notes: notesSchema.optional(),
   })
-  .refine((value) => !(value.recurrence !== undefined && value.instalment !== undefined), {
-    message: 'recurrence and instalment cannot be used together',
+  .superRefine((value, ctx) => {
+    const issue = (field: string, message: string) => ctx.addIssue({ code: 'custom', path: [field], message });
+    if (value.kind === 'transfer') {
+      if (value.destinationAccountId === undefined) {
+        issue('destinationAccountId', 'destinationAccountId is required for a transfer');
+      } else if (value.destinationAccountId === value.accountId) {
+        issue('destinationAccountId', SAME_ACCOUNT_MESSAGE);
+      }
+      if (value.type !== undefined) issue('type', 'type must not be sent for a transfer');
+    } else {
+      if (value.type === undefined) issue('type', 'type must be receipt or debit');
+      if (value.destinationAccountId !== undefined) {
+        issue('destinationAccountId', 'destinationAccountId is only for a transfer');
+      }
+    }
+    if (value.recurrence !== undefined && value.instalment !== undefined) {
+      issue('recurrence', 'recurrence and instalment cannot be used together');
+    }
   });
 
 export type CreateTransactionInput = z.infer<typeof createTransactionSchema>;

@@ -75,20 +75,48 @@ export const instalmentSchema = z
     message: 'instalment.number must not exceed instalment.total',
   });
 
+export const SAME_ACCOUNT_MESSAGE = 'source and destination accounts must be different';
+
+export const transactionKindSchema = z.enum(['entry', 'transfer'], 'kind must be entry or transfer');
+
+/**
+ * An entry has a `type` and no destination. A transfer has a destination account different from
+ * `accountId` (its source) and no `type`: it is a debit in the source and a receipt in the
+ * destination.
+ */
 export const createTransactionSchema = z
   .object({
+    kind: transactionKindSchema.optional(),
     date: dateSchema,
     description: descriptionSchema,
     categoryId: referenceSchema('categoryId'),
     accountId: referenceSchema('accountId'),
+    destinationAccountId: referenceSchema('destinationAccountId').optional(),
     amount: amountSchema,
-    type: transactionTypeSchema,
+    type: transactionTypeSchema.optional(),
     recurrence: recurrenceSchema.optional(),
     instalment: instalmentSchema.optional(),
     notes: notesSchema.optional(),
   })
-  .refine((value) => !(value.recurrence !== undefined && value.instalment !== undefined), {
-    message: 'recurrence and instalment cannot be used together',
+  .superRefine((value, ctx) => {
+    const issue = (field: string, message: string) =>
+      ctx.addIssue({ code: 'custom', path: [field], message });
+    if (value.kind === 'transfer') {
+      if (value.destinationAccountId === undefined) {
+        issue('destinationAccountId', 'destinationAccountId is required for a transfer');
+      } else if (value.destinationAccountId === value.accountId) {
+        issue('destinationAccountId', SAME_ACCOUNT_MESSAGE);
+      }
+      if (value.type !== undefined) issue('type', 'type must not be sent for a transfer');
+    } else {
+      if (value.type === undefined) issue('type', 'type must be receipt or debit');
+      if (value.destinationAccountId !== undefined) {
+        issue('destinationAccountId', 'destinationAccountId is only for a transfer');
+      }
+    }
+    if (value.recurrence !== undefined && value.instalment !== undefined) {
+      issue('recurrence', 'recurrence and instalment cannot be used together');
+    }
   });
 
 export const updateTransactionSchema = z
@@ -96,13 +124,14 @@ export const updateTransactionSchema = z
     description: descriptionSchema.optional(),
     categoryId: referenceSchema('categoryId').optional(),
     accountId: referenceSchema('accountId').optional(),
+    destinationAccountId: referenceSchema('destinationAccountId').optional(),
     amount: amountSchema.optional(),
     type: transactionTypeSchema.optional(),
     date: dateSchema.optional(),
     notes: notesSchema.optional(),
   })
   .refine((value) => Object.values(value).some((field) => field !== undefined), {
-    message: 'at least one of description, categoryId, accountId, amount, type, date, notes is required',
+    message: 'at least one of description, categoryId, accountId, destinationAccountId, amount, type, date, notes is required',
   });
 
 export const settleSchema = z.object({ amount: amountSchema.optional() });
