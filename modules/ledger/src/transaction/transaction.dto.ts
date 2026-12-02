@@ -99,17 +99,23 @@ export const createTransactionSchema = z
     notes: notesSchema.optional(),
   })
   .superRefine((value, ctx) => {
-    const issue = (message: string) => ctx.addIssue({ code: 'custom', message });
+    const issue = (field: string, message: string) =>
+      ctx.addIssue({ code: 'custom', path: [field], message });
     if (value.kind === 'transfer') {
-      if (value.destinationAccountId === undefined) issue('destinationAccountId is required for a transfer');
-      else if (value.destinationAccountId === value.accountId) issue(SAME_ACCOUNT_MESSAGE);
-      if (value.type !== undefined) issue('type must not be sent for a transfer');
+      if (value.destinationAccountId === undefined) {
+        issue('destinationAccountId', 'destinationAccountId is required for a transfer');
+      } else if (value.destinationAccountId === value.accountId) {
+        issue('destinationAccountId', SAME_ACCOUNT_MESSAGE);
+      }
+      if (value.type !== undefined) issue('type', 'type must not be sent for a transfer');
     } else {
-      if (value.type === undefined) issue('type must be receipt or debit');
-      if (value.destinationAccountId !== undefined) issue('destinationAccountId is only for a transfer');
+      if (value.type === undefined) issue('type', 'type must be receipt or debit');
+      if (value.destinationAccountId !== undefined) {
+        issue('destinationAccountId', 'destinationAccountId is only for a transfer');
+      }
     }
     if (value.recurrence !== undefined && value.instalment !== undefined) {
-      issue('recurrence and instalment cannot be used together');
+      issue('recurrence', 'recurrence and instalment cannot be used together');
     }
   });
 

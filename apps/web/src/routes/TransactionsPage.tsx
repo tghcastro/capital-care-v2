@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { Occurrence } from '@capital-care/shared';
 import { useMemo, useState } from 'react';
 import { AppHeader } from '../components/AppHeader';
 import { Button, Card, compactInput } from '../components/ui';
@@ -28,6 +29,20 @@ const MONTH_NAMES = [
   'December',
 ];
 
+/** A row: one occurrence, or one side of a transfer occurrence (both sides share id and date). */
+function rowKey(item: Occurrence): string {
+  return `${item.transactionId}-${item.date}${item.transfer ? `-${item.transfer.side}` : ''}`;
+}
+
+/** "Transfer to Cash" on the source side, "Transfer from Bank" on the destination side. */
+function transferLabel(
+  transfer: NonNullable<Occurrence['transfer']>,
+  accountNames: ReadonlyMap<string, string>
+): string {
+  const other = (transfer.otherAccountId && accountNames.get(transfer.otherAccountId)) || 'No account';
+  return transfer.side === 'source' ? `Transfer to ${other}` : `Transfer from ${other}`;
+}
+
 function toggled(set: ReadonlySet<string>, id: string): Set<string> {
   const next = new Set(set);
   if (next.has(id)) next.delete(id);
@@ -51,9 +66,9 @@ export function TransactionsPage() {
   const [categoryFilter, setCategoryFilter] = useState<ReadonlySet<string>>(new Set());
   const [accountFilter, setAccountFilter] = useState<ReadonlySet<string>>(new Set());
   const [settleError, setSettleError] = useState<string | null>(null);
-  /** The occurrence whose settled amount is being entered, as `<transactionId>-<date>`. */
+  /** The occurrence whose settled amount is being entered, by `rowKey`. */
   const [entering, setEntering] = useState<string | null>(null);
-  /** The occurrences whose details are shown, as `<transactionId>-<date>`. */
+  /** The occurrences whose details are shown, by `rowKey`. */
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
 
   const filters = useMemo(
@@ -272,7 +287,7 @@ export function TransactionsPage() {
                     <ul>
                       {group.items.map((item) => (
                         <li
-                          key={`${item.transactionId}-${item.date}`}
+                          key={rowKey(item)}
                           className="flex flex-wrap items-center gap-x-3 gap-y-0.5 px-5 py-2"
                         >
                           <div className="min-w-0 basis-full sm:basis-0 sm:flex-1">
@@ -281,6 +296,12 @@ export function TransactionsPage() {
                               <span>
                                 {accountNames.get(item.accountId ?? NONE) ?? 'Unassigned'}
                               </span>
+                              {item.transfer ? (
+                                <>
+                                  {' · '}
+                                  <span>{transferLabel(item.transfer, accountNames)}</span>
+                                </>
+                              ) : null}
                               {' · '}
                               <span>
                                 {categoryNames.get(item.categoryId ?? NONE) ?? 'Uncategorized'}
@@ -290,23 +311,23 @@ export function TransactionsPage() {
                           <button
                             type="button"
                             aria-label={
-                              open.has(`${item.transactionId}-${item.date}`)
+                              open.has(rowKey(item))
                                 ? 'Hide details'
                                 : 'Show details'
                             }
                             title={
-                              open.has(`${item.transactionId}-${item.date}`)
+                              open.has(rowKey(item))
                                 ? 'Hide details'
                                 : 'Show details'
                             }
-                            aria-expanded={open.has(`${item.transactionId}-${item.date}`)}
+                            aria-expanded={open.has(rowKey(item))}
                             onClick={() =>
-                              setOpen(toggled(open, `${item.transactionId}-${item.date}`))
+                              setOpen(toggled(open, rowKey(item)))
                             }
                             className="rounded-full px-2 text-sm font-bold text-muted hover:text-primary"
                           >
                             <span aria-hidden="true">
-                              {open.has(`${item.transactionId}-${item.date}`) ? '▴' : '▾'}
+                              {open.has(rowKey(item)) ? '▴' : '▾'}
                             </span>
                           </button>
                           {item.series ? (
@@ -343,8 +364,8 @@ export function TransactionsPage() {
                               type="button"
                               aria-label="Settle with a different amount"
                               title="Settle with a different amount"
-                              aria-expanded={entering === `${item.transactionId}-${item.date}`}
-                              onClick={() => setEntering(`${item.transactionId}-${item.date}`)}
+                              aria-expanded={entering === rowKey(item)}
+                              onClick={() => setEntering(rowKey(item))}
                               className="rounded-full px-2 text-sm font-bold text-muted hover:text-primary"
                             >
                               <span aria-hidden="true">±</span>
@@ -359,7 +380,7 @@ export function TransactionsPage() {
                             {formatAmount(item.amount)}
                           </p>
                           {item.status === 'forecast' &&
-                          entering === `${item.transactionId}-${item.date}` ? (
+                          entering === rowKey(item) ? (
                             <SettleAmount
                               forecast={item.amount}
                               pending={settle.isPending}
@@ -377,7 +398,7 @@ export function TransactionsPage() {
                               }
                             />
                           ) : null}
-                          {open.has(`${item.transactionId}-${item.date}`) ? (
+                          {open.has(rowKey(item)) ? (
                             <TransactionDetails
                               item={item}
                               categoryName={

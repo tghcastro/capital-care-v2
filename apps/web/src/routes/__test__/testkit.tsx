@@ -10,6 +10,9 @@ import { TransactionsPage } from '../TransactionsPage';
 export function occ(over: Partial<Occurrence> = {}): Occurrence {
   return {
     transactionId: 't1',
+    kind: 'entry',
+    destinationAccountId: null,
+    transfer: null,
     date: '2026-11-16',
     description: 'Groceries',
     categoryId: 'c1',
