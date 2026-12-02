@@ -77,7 +77,8 @@ describe('Test user seed', () => {
   });
 
   it('BA29 the seed refuses a missing or short prefix and creates nobody', async () => {
-    for (const prefix of [undefined, '', 'Prefix-012']) {
+    // Six emoji are 12 UTF-16 units but 6 characters: <prefix><n> is 7 characters long.
+    for (const prefix of [undefined, '', 'Prefix-012', '😀'.repeat(6)]) {
       const { code, printed } = await seed(prefix);
       expect(code).toBe(1);
       expect(printed).toHaveLength(1);

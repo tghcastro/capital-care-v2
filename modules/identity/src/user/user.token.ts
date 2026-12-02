@@ -36,6 +36,7 @@ export async function verifyAccessTokenWith(
     const { payload } = await jwtVerify(token, keyOf(secret), {
       algorithms: ['HS256'],
       issuer: TOKEN_ISSUER,
+      requiredClaims: ['exp', 'sub'],
     });
     return typeof payload.sub === 'string' && payload.sub.length > 0 ? payload.sub : null;
   } catch {

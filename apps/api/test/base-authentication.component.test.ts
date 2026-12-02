@@ -156,6 +156,21 @@ describe('Base authentication API', () => {
       expect.arrayContaining(['HttpOnly', 'SameSite=Strict', 'Path=/auth', 'Max-Age=604800']),
     );
     expect(refreshValue(answer).length).toBeGreaterThan(20);
+
+    // The lifetimes follow the configuration, not the defaults.
+    await new Promise((resolve) => server?.close(resolve));
+    server = undefined;
+    process.env.AUTH_ACCESS_TOKEN_TTL_SECONDS = '120';
+    process.env.AUTH_SESSION_IDLE_TTL_SECONDS = '60';
+    const configured = await signIn(await start(), USER1, `${PREFIX}1`);
+    const claims = JSON.parse(Buffer.from(configured.token.split('.')[1] ?? '', 'base64url').toString()) as {
+      iat: number;
+      exp: number;
+    };
+    expect(configured.answer.body?.expiresIn).toBe(120);
+    expect(claims.exp - claims.iat).toBe(120);
+    const configuredCookie = configured.answer.cookies.find((c) => c.startsWith('cc_refresh=')) ?? '';
+    expect(configuredCookie.split(';').map((part) => part.trim())).toContain('Max-Age=60');
   });
 
   it('BA3 every failed sign-in answers the same 401 with no cookie and no session', async () => {
@@ -242,6 +257,7 @@ describe('Base authentication API', () => {
       malformed: { authorization: 'Bearer not-a-token' },
       'other secret': { authorization: bearerFor(userId, { secret: 'another-secret-0123456789abcdefghijkl' }) },
       expired: { authorization: bearerFor(userId, { expiresInSeconds: -1 }) },
+      'no expiry': { authorization: bearerFor(userId, { withoutExpiry: true }) },
     };
 
     for (const route of ['/categories', '/accounts', '/transactions?month=2026-12']) {

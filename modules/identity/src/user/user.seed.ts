@@ -2,7 +2,7 @@
  * Creates the five test users (S5). Existing users are skipped and keep their password.
  */
 
-import { PASSWORD_MIN_LENGTH } from './user.password.js';
+import { PASSWORD_MIN_LENGTH, isValidPasswordLength } from './user.password.js';
 import type { UserService } from './user.service.js';
 
 export const TEST_USER_COUNT = 5;
@@ -17,7 +17,7 @@ export async function seedTestUsersWith(
   prefix: string | undefined,
   print: (line: string) => void,
 ): Promise<number> {
-  if (!prefix || `${prefix}1`.length < PASSWORD_MIN_LENGTH) {
+  if (!prefix || !isValidPasswordLength(`${prefix}${TEST_USER_COUNT}`)) {
     print(
       `TEST_USER_PASSWORD_PREFIX must be set, and <prefix><n> must be at least ${PASSWORD_MIN_LENGTH} characters; no user was created`,
     );
