@@ -1,5 +1,7 @@
 # Transfers Between Accounts
 
+**Approved**: 2026-12-02 - user: "approve"
+
 ## Problem
 
 Moving money between the owner's own accounts (from Bank to Cash, or 100.00 a month for 10 months
