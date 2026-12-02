@@ -32,6 +32,7 @@ const values = (overrides: Partial<TransactionValues> = {}): TransactionValues =
   description: 'Condo fees',
   categoryId: null,
   accountId: null,
+  destinationAccountId: null,
   type: 'debit',
   amount: '20',
   ...overrides,

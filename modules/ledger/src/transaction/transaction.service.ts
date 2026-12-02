@@ -2,10 +2,11 @@ import { Decimal } from 'decimal.js';
 import type { AccountService } from '../account/account.service.js';
 import type { CategoryService } from '../category/category.service.js';
 import { ConflictError, NotFoundError, ValidationError } from '../shared/errors.js';
-import type {
-  CreateTransactionInput,
-  SettleInput,
-  UpdateTransactionInput,
+import {
+  SAME_ACCOUNT_MESSAGE,
+  type CreateTransactionInput,
+  type SettleInput,
+  type UpdateTransactionInput,
 } from './transaction.dto.js';
 import type { ITransactionRepository, NewTransaction } from './transaction.repository.js';
 import {
@@ -56,6 +57,40 @@ function signed(occurrence: Occurrence): Decimal {
   return occurrence.type === 'receipt' ? amount : amount.negated();
 }
 
+/** The values after `patch`; fields it does not send keep their value. */
+function patched(base: TransactionValues, patch: UpdateTransactionInput): TransactionValues {
+  return {
+    description: patch.description ?? base.description,
+    categoryId: patch.categoryId ?? base.categoryId,
+    accountId: patch.accountId ?? base.accountId,
+    destinationAccountId: patch.destinationAccountId ?? base.destinationAccountId,
+    type: patch.type ?? base.type,
+    amount: patch.amount ?? base.amount,
+  };
+}
+
+/**
+ * An entry is listed once. A transfer is listed as two sides with the same values: its source
+ * side (a debit in `accountId`) and its destination side (a receipt in `destinationAccountId`).
+ */
+function sidesOf(occurrence: Occurrence): Occurrence[] {
+  if (occurrence.transfer === null) return [occurrence];
+  return [
+    occurrence,
+    {
+      ...occurrence,
+      accountId: occurrence.destinationAccountId,
+      type: 'receipt',
+      transfer: { side: 'destination', otherAccountId: occurrence.accountId },
+    },
+  ];
+}
+
+/** Lists a transfer's source side before its destination side. */
+function sideOrder(occurrence: Occurrence): number {
+  return occurrence.transfer?.side === 'destination' ? 1 : 0;
+}
+
 /** `YYYY-MM` one month earlier. */
 function previousMonth(month: string): string {
   const [y, m] = month.split('-').map(Number) as [number, number];
@@ -88,10 +123,12 @@ export class TransactionService {
   ) {}
 
   createTransaction(userId: string, input: CreateTransactionInput): Transaction {
-    this.requireOwnReferences(userId, input.categoryId, input.accountId);
+    this.requireOwnReferences(userId, input.categoryId, input.accountId, input.destinationAccountId);
+    const kind = input.kind ?? 'entry';
 
     const bundle = this.repository.create({
       userId,
+      kind,
       startDate: input.date,
       recurrence: input.instalment ? 'monthly' : (input.recurrence ?? null),
       instalment: input.instalment
@@ -101,7 +138,9 @@ export class TransactionService {
         description: input.description,
         categoryId: input.categoryId,
         accountId: input.accountId,
-        type: input.type,
+        destinationAccountId: kind === 'transfer' ? (input.destinationAccountId ?? null) : null,
+        // A transfer is stored as its source side, a debit; the schema guarantees an entry's type.
+        type: kind === 'transfer' ? 'debit' : (input.type ?? 'debit'),
         amount: input.amount,
       },
       notes: input.notes ?? null,
@@ -112,6 +151,7 @@ export class TransactionService {
     return {
       id: definition.id,
       userId: definition.userId,
+      kind: definition.kind,
       date: definition.startDate,
       ...first,
       notes: definition.notes,
@@ -138,9 +178,14 @@ export class TransactionService {
     let debits = new Decimal(0);
     const days: MonthBalance['days'] = [];
 
+    // Without an account filter both sides of a transfer are listed and cancel out: no money came
+    // in or went out, so neither counts in the totals. With one, each listed side counts as its type.
+    const countTransfers = filters.accountIds.length > 0;
     for (const occurrence of this.listMonth(userId, month, filters)) {
-      if (occurrence.type === 'receipt') received = received.plus(occurrence.amount);
-      else debits = debits.plus(occurrence.amount);
+      if (occurrence.transfer === null || countTransfers) {
+        if (occurrence.type === 'receipt') received = received.plus(occurrence.amount);
+        else debits = debits.plus(occurrence.amount);
+      }
       running = running.plus(signed(occurrence));
       const last = days[days.length - 1];
       if (last && last.date === occurrence.date) last.balance = running.toFixed();
@@ -168,8 +213,9 @@ export class TransactionService {
     for (const bundle of this.repository.listBundlesInRange(userId, '0000-01-01', `${lastMonth}-31`)) {
       for (const each of monthsBetween(bundle.definition.startDate.slice(0, 7), lastMonth)) {
         for (const date of this.datesInMonth(bundle, each)) {
-          const occurrence = this.occurrenceOn(bundle, date);
-          if (matchesFilters(occurrence, filters)) total = total.plus(signed(occurrence));
+          for (const side of sidesOf(this.occurrenceOn(bundle, date))) {
+            if (matchesFilters(side, filters)) total = total.plus(signed(side));
+          }
         }
       }
     }
@@ -193,8 +239,9 @@ export class TransactionService {
 
     for (const bundle of this.repository.listBundlesInRange(userId, from, to)) {
       for (const date of this.datesInMonth(bundle, month)) {
-        const occurrence = this.occurrenceOn(bundle, date);
-        if (matchesFilters(occurrence, filters)) occurrences.push(occurrence);
+        for (const side of sidesOf(this.occurrenceOn(bundle, date))) {
+          if (matchesFilters(side, filters)) occurrences.push(side);
+        }
       }
     }
 
@@ -202,7 +249,8 @@ export class TransactionService {
       (a, b) =>
         a.date.localeCompare(b.date) ||
         a.description.toLowerCase().localeCompare(b.description.toLowerCase()) ||
-        a.transactionId.localeCompare(b.transactionId),
+        a.transactionId.localeCompare(b.transactionId) ||
+        sideOrder(a) - sideOrder(b),
     );
   }
 
@@ -220,9 +268,8 @@ export class TransactionService {
     patch: UpdateTransactionInput,
   ): Occurrence {
     const bundle = this.requireOccurrence(userId, id, date);
-    if (patch.categoryId !== undefined || patch.accountId !== undefined) {
-      this.requireOwnReferences(userId, patch.categoryId, patch.accountId);
-    }
+    this.requireOwnReferences(userId, patch.categoryId, patch.accountId, patch.destinationAccountId);
+    this.requireValidKindPatch(bundle, date, patch);
 
     const moving = patch.date !== undefined && patch.date !== date;
     if (moving && this.isSeries(bundle)) return this.shiftSeries(bundle, date, patch);
@@ -240,13 +287,7 @@ export class TransactionService {
       this.repository.updateNotes(id, patch.notes);
       return this.occurrenceOn(this.requireBundle(userId, id), date);
     }
-    const next: TransactionValues = {
-      description: patch.description ?? base.description,
-      categoryId: patch.categoryId ?? base.categoryId,
-      accountId: patch.accountId ?? base.accountId,
-      type: patch.type ?? base.type,
-      amount: patch.amount ?? base.amount,
-    };
+    const next = patched(base, patch);
 
     if (!settlement && this.isSeries(bundle) && date !== this.firstDate(bundle)) {
       const { definition } = bundle;
@@ -256,6 +297,7 @@ export class TransactionService {
           startDate: definition.startDate,
           recurrence: definition.recurrence,
           instalment: definition.instalment,
+          kind: definition.kind,
           stopDate: definition.stopDate,
           fromDate: date,
           notes: patch.notes !== undefined ? patch.notes : definition.notes,
@@ -299,6 +341,7 @@ export class TransactionService {
         : null;
     const next = this.repository.shiftSeries(definition.id, date, {
       userId: definition.userId,
+      kind: definition.kind,
       startDate,
       recurrence: definition.recurrence,
       instalment,
@@ -308,13 +351,7 @@ export class TransactionService {
         instalment,
       }),
       notes: patch.notes !== undefined ? patch.notes : definition.notes,
-      values: {
-        description: patch.description ?? base.description,
-        categoryId: patch.categoryId ?? base.categoryId,
-        accountId: patch.accountId ?? base.accountId,
-        type: patch.type ?? base.type,
-        amount: patch.amount ?? base.amount,
-      },
+      values: patched(base, patch),
     });
     return this.occurrenceOn(next, next.definition.startDate);
   }
@@ -398,6 +435,7 @@ export class TransactionService {
     const pieces: NewTransaction[] = [
       {
         userId: definition.userId,
+        kind: definition.kind,
         startDate: date,
         recurrence: null,
         instalment: null,
@@ -414,6 +452,7 @@ export class TransactionService {
     if (next !== null) {
       pieces.push({
         userId: definition.userId,
+        kind: definition.kind,
         startDate: definition.startDate,
         recurrence: definition.recurrence,
         instalment: definition.instalment,
@@ -423,10 +462,12 @@ export class TransactionService {
         values: this.valuesOn(bundle, next),
         laterRevisions: bundle.revisions
           .filter((revision) => revision.effectiveFrom > next)
-          .map(({ effectiveFrom, description, categoryId, accountId, type, amount }) => ({
-            effectiveFrom,
-            values: { description, categoryId, accountId, type, amount },
-          })),
+          .map(
+            ({ effectiveFrom, description, categoryId, accountId, destinationAccountId, type, amount }) => ({
+              effectiveFrom,
+              values: { description, categoryId, accountId, destinationAccountId, type, amount },
+            }),
+          ),
       });
     }
 
@@ -463,12 +504,41 @@ export class TransactionService {
     userId: string,
     categoryId: string | undefined,
     accountId: string | undefined,
+    destinationAccountId?: string,
   ): void {
     if (categoryId !== undefined) {
       this.requireFound('categoryId', () => this.categories.getCategory(categoryId, userId));
     }
     if (accountId !== undefined) {
       this.requireFound('accountId', () => this.accounts.getAccount(accountId, userId));
+    }
+    if (destinationAccountId !== undefined) {
+      this.requireFound('destinationAccountId', () =>
+        this.accounts.getAccount(destinationAccountId, userId),
+      );
+    }
+  }
+
+  /**
+   * A transfer takes no `type` and keeps its two accounts different; an entry takes no
+   * destination. Checked against the values the occurrence would have after the patch.
+   */
+  private requireValidKindPatch(
+    bundle: TransactionBundle,
+    date: string,
+    patch: UpdateTransactionInput,
+  ): void {
+    if (bundle.definition.kind !== 'transfer') {
+      if (patch.destinationAccountId !== undefined) {
+        throw new ValidationError('destinationAccountId is only for a transfer');
+      }
+      return;
+    }
+    if (patch.type !== undefined) throw new ValidationError('type must not be sent for a transfer');
+    const settlement = bundle.settlements.find((s) => s.occurrenceDate === date);
+    const next = patched(settlement ?? this.valuesOn(bundle, date), patch);
+    if (next.accountId !== null && next.accountId === next.destinationAccountId) {
+      throw new ValidationError(SAME_ACCOUNT_MESSAGE);
     }
   }
 
@@ -530,6 +600,7 @@ export class TransactionService {
       description: inForce.description,
       categoryId: inForce.categoryId,
       accountId: inForce.accountId,
+      destinationAccountId: inForce.destinationAccountId,
       type: inForce.type,
       amount: inForce.amount,
     };
@@ -543,10 +614,17 @@ export class TransactionService {
 
     return {
       transactionId: definition.id,
+      kind: definition.kind,
+      // The transaction itself is the source side; `sidesOf` adds the destination side.
+      transfer:
+        definition.kind === 'transfer'
+          ? { side: 'source', otherAccountId: values.destinationAccountId }
+          : null,
       date,
       description: values.description,
       categoryId: values.categoryId,
       accountId: values.accountId,
+      destinationAccountId: values.destinationAccountId,
       type: values.type,
       amount: values.amount,
       recurrence: definition.instalment ? null : definition.recurrence,

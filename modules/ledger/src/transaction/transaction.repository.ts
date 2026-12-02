@@ -11,6 +11,7 @@ import type {
   Recurrence,
   TransactionBundle,
   TransactionDefinition,
+  TransactionKind,
   TransactionRevision,
   TransactionSettlement,
   TransactionValues,
@@ -21,6 +22,8 @@ type Writer = Pick<BetterSQLite3Database, 'insert' | 'update' | 'delete' | 'sele
 
 export interface NewTransaction {
   userId: string;
+  /** Defaults to `entry`. */
+  kind?: TransactionKind;
   startDate: string;
   recurrence: Recurrence | null;
   instalment: InstalmentPlan | null;
@@ -92,6 +95,7 @@ export class TransactionRepository implements ITransactionRepository {
       .values({
         id,
         userId: input.userId,
+        kind: input.kind ?? 'entry',
         startDate: input.startDate,
         frequency: input.recurrence,
         instalmentStartNumber: input.instalment?.startNumber ?? null,
@@ -324,6 +328,7 @@ export class TransactionRepository implements ITransactionRepository {
     return {
       id: row.id,
       userId: row.userId,
+      kind: row.kind,
       startDate: row.startDate,
       recurrence: row.frequency,
       instalment:
