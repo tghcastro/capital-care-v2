@@ -1,3 +1,4 @@
+import { actingUserId } from '../shared/acting-user.js';
 import { Router, type Request, type Response } from 'express';
 import {
   createTransactionSchema,
@@ -16,7 +17,7 @@ export function createTransactionRouter(service: TransactionService): Router {
   const router = Router();
 
   router.post('/', (req: Request, res: Response) => {
-    const userId = currentUserId(req, res);
+    const userId = actingUserId(res);
     if (!userId) return;
 
     const parsed = createTransactionSchema.safeParse(req.body ?? {});
@@ -28,7 +29,7 @@ export function createTransactionRouter(service: TransactionService): Router {
   });
 
   router.get('/', (req: Request, res: Response) => {
-    const userId = currentUserId(req, res);
+    const userId = actingUserId(res);
     if (!userId) return;
 
     const month = monthSchema.safeParse(req.query.month);
@@ -40,7 +41,7 @@ export function createTransactionRouter(service: TransactionService): Router {
   });
 
   router.get('/balance', (req: Request, res: Response) => {
-    const userId = currentUserId(req, res);
+    const userId = actingUserId(res);
     if (!userId) return;
 
     const month = monthSchema.safeParse(req.query.month);
@@ -52,7 +53,7 @@ export function createTransactionRouter(service: TransactionService): Router {
   });
 
   router.patch('/:id/occurrences/:date', (req: OccurrenceRequest, res: Response) => {
-    const userId = currentUserId(req, res);
+    const userId = actingUserId(res);
     if (!userId) return;
 
     const parsed = updateTransactionSchema.safeParse(req.body ?? {});
@@ -66,7 +67,7 @@ export function createTransactionRouter(service: TransactionService): Router {
   });
 
   router.delete('/:id/occurrences/:date', (req: OccurrenceRequest, res: Response) => {
-    const userId = currentUserId(req, res);
+    const userId = actingUserId(res);
     if (!userId) return;
 
     return respond(res, () => {
@@ -76,7 +77,7 @@ export function createTransactionRouter(service: TransactionService): Router {
   });
 
   router.put('/:id/occurrences/:date/settlement', (req: OccurrenceRequest, res: Response) => {
-    const userId = currentUserId(req, res);
+    const userId = actingUserId(res);
     if (!userId) return;
 
     const parsed = settleSchema.safeParse(req.body ?? {});
@@ -88,7 +89,7 @@ export function createTransactionRouter(service: TransactionService): Router {
   });
 
   router.delete('/:id/occurrences/:date/settlement', (req: OccurrenceRequest, res: Response) => {
-    const userId = currentUserId(req, res);
+    const userId = actingUserId(res);
     if (!userId) return;
 
     return respond(res, () =>
@@ -106,15 +107,6 @@ function filtersOf(req: Request): MonthFilters {
       .filter((id): id is string => typeof id === 'string' && id.length > 0)
       .map((id) => (id === 'none' ? null : id));
   return { categoryIds: ids(req.query.category), accountIds: ids(req.query.account) };
-}
-
-function currentUserId(req: Request, res: Response): string | null {
-  const header = req.headers['x-user-id'];
-  if (typeof header !== 'string' || header.trim().length === 0) {
-    res.status(401).json({ type: 'UnauthorizedError', detail: 'User ID required' });
-    return null;
-  }
-  return header;
 }
 
 function sendValidationError(res: Response, detail: string | undefined): Response {

@@ -1,3 +1,4 @@
+import { actingUserId } from '../shared/acting-user.js';
 import { Router, type Request, type Response } from 'express';
 import { createCategorySchema, updateCategorySchema } from './category.dto.js';
 import type { CategoryService } from './category.service.js';
@@ -12,11 +13,8 @@ export function createCategoryRouter(service: CategoryService): Router {
 
   router.post('/', (req: Request, res: Response) => {
     try {
-      const userIdHeader = req.headers['x-user-id'];
-      if (typeof userIdHeader !== 'string') {
-        return res.status(401).json({ type: 'UnauthorizedError', detail: 'User ID required' });
-      }
-      const userId: string = userIdHeader;
+      const userId = actingUserId(res);
+      if (!userId) return res;
       const parsed = createCategorySchema.safeParse(req.body);
       if (!parsed.success) {
         return res.status(400).json({
@@ -46,11 +44,8 @@ export function createCategoryRouter(service: CategoryService): Router {
   });
 
   router.get('/', (req: Request, res: Response) => {
-    const userIdHeader = req.headers['x-user-id'];
-    if (typeof userIdHeader !== 'string') {
-      return res.status(401).json({ type: 'UnauthorizedError', detail: 'User ID required' });
-    }
-    const userId: string = userIdHeader;
+    const userId = actingUserId(res);
+    if (!userId) return res;
 
     const sort = (req.query.sort as string) || 'name';
     const categories = service.listCategories(userId, sort);
@@ -60,11 +55,8 @@ export function createCategoryRouter(service: CategoryService): Router {
 
   router.get('/:id', (req: IdRequest, res: Response) => {
     try {
-      const userIdHeader = req.headers['x-user-id'];
-      if (typeof userIdHeader !== 'string') {
-        return res.status(401).json({ type: 'UnauthorizedError', detail: 'User ID required' });
-      }
-      const userId: string = userIdHeader;
+      const userId = actingUserId(res);
+      if (!userId) return res;
 
       const category = service.getCategory(req.params.id, userId);
       return res.status(200).json(serializeCategory(category));
@@ -78,11 +70,8 @@ export function createCategoryRouter(service: CategoryService): Router {
 
   router.patch('/:id', (req: IdRequest, res: Response) => {
     try {
-      const userIdHeader = req.headers['x-user-id'];
-      if (typeof userIdHeader !== 'string') {
-        return res.status(401).json({ type: 'UnauthorizedError', detail: 'User ID required' });
-      }
-      const userId: string = userIdHeader;
+      const userId = actingUserId(res);
+      if (!userId) return res;
 
       const parsed = updateCategorySchema.safeParse(req.body);
       if (!parsed.success) {
@@ -114,11 +103,8 @@ export function createCategoryRouter(service: CategoryService): Router {
 
   router.delete('/:id', (req: IdRequest, res: Response) => {
     try {
-      const userIdHeader = req.headers['x-user-id'];
-      if (typeof userIdHeader !== 'string') {
-        return res.status(401).json({ type: 'UnauthorizedError', detail: 'User ID required' });
-      }
-      const userId: string = userIdHeader;
+      const userId = actingUserId(res);
+      if (!userId) return res;
 
       service.deleteCategory(req.params.id, userId);
       return res.status(204).send();

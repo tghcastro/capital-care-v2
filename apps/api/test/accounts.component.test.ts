@@ -5,6 +5,7 @@ import type { Server } from 'node:http';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { closeLedgerDatabase, migrateLedger } from '@capital-care/ledger';
 import { createApp } from '../src/app.js';
+import { bearerFor } from './support/auth.js';
 
 // Component: the whole API app against a real, disposable database file.
 const saved = { DB_PATH: process.env.DB_PATH, ACCOUNT_LIMIT: process.env.ACCOUNT_LIMIT };
@@ -45,7 +46,7 @@ describe('API app: accounts', () => {
 
     const response = await fetch(`http://127.0.0.1:${port}/accounts`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-user-id': 'alice' },
+      headers: { 'content-type': 'application/json', authorization: bearerFor('alice') },
       body: JSON.stringify({ name: 'Money' }),
     });
 

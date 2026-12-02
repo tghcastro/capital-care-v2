@@ -5,6 +5,7 @@ import type { Server } from 'node:http';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { closeLedgerDatabase, migrateLedger } from '@capital-care/ledger';
 import { createApp } from '../src/app.js';
+import { bearerFor } from './support/auth.js';
 
 // Component: the whole API app on a disposable database, through the PRD's electricity example:
 // a monthly debit forecast at 60.00 from 2026-12-05, December settled at a different amount.
@@ -41,7 +42,7 @@ async function call(method: string, url: string, body?: unknown) {
   const response = await fetch(`${base}${url}`, {
     method,
     headers: {
-      'x-user-id': ALICE,
+      authorization: bearerFor(ALICE),
       ...(body === undefined ? {} : { 'content-type': 'application/json' }),
     },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),

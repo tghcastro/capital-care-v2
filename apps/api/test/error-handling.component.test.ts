@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { closeLedgerDatabase, DomainError, migrateLedger } from '@capital-care/ledger';
 import { createApp } from '../src/app.js';
 import { createErrorHandler } from '../src/middleware/error-handler.js';
+import { bearerFor } from './support/auth.js';
 
 // Component: the whole API app on a disposable database, with a fake logger that keeps every record.
 // Errors no route throws today are thrown from a small app that mounts the same final handler.
@@ -116,7 +117,7 @@ async function send(
 ) {
   const response = await fetch(`${base}${url}`, {
     method,
-    headers: { 'x-user-id': 'alice', ...init.headers },
+    headers: { authorization: bearerFor('alice'), ...init.headers },
     ...(init.body === undefined ? {} : { body: init.body }),
   });
   const text = await response.text();
@@ -279,10 +280,12 @@ describe('API error handling', () => {
     );
     raw.close();
 
+    const token = bearerFor('alice');
     const response = await send(base, 'POST', '/transactions?secret=q-123', {
       headers: {
         'content-type': 'application/json',
-        authorization: 'Bearer tok-abc',
+        // A valid token (the request must reach the database); its value must not be logged.
+        authorization: token,
         cookie: 'cc_refresh=cookie-xyz',
       },
       body: JSON.stringify({
@@ -300,7 +303,7 @@ describe('API error handling', () => {
     expect(response.status).toBe(500);
     const record = onlyErrorRecord();
     const logged = JSON.stringify(record);
-    for (const secret of ['hunter2', '987.65', 'Rent', 'tok-abc', 'cookie-xyz', 'q-123', 'alice']) {
+    for (const secret of ['hunter2', '987.65', 'Rent', token.slice('Bearer '.length), 'cookie-xyz', 'q-123', 'alice']) {
       expect(logged).not.toContain(secret);
     }
     expect(record.path).toBe('/transactions');
@@ -325,7 +328,7 @@ describe('API error handling', () => {
     expect(conflict.status).toBe(409);
     expect(conflict.body).toMatchObject({ type: 'ConflictError' });
     expect(noUser.status).toBe(401);
-    expect(noUserBody).toEqual({ type: 'UnauthorizedError', detail: 'User ID required' });
+    expect(noUserBody).toEqual({ type: 'UnauthorizedError', detail: 'Authentication required' });
     for (const body of [validation.body, notFound.body, conflict.body, noUserBody]) {
       expect(body).not.toHaveProperty('reference');
     }

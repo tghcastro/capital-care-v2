@@ -25,6 +25,7 @@
   "exclude": ["node_modules", "dist"],
   "references": [
     { "path": "./packages/shared" },
+    { "path": "./modules/identity" },
     { "path": "./modules/ledger" },
     { "path": "./apps/api" }
   ]

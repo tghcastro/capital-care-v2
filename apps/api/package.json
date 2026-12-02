@@ -14,6 +14,7 @@
     "start": "node dist/main.js"
   },
   "dependencies": {
+    "@capital-care/identity": "workspace:*",
     "@capital-care/ledger": "workspace:*",
     "@capital-care/shared": "workspace:*",
     "express": "^5.0.0",

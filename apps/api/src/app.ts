@@ -9,11 +9,16 @@ import path from 'node:path';
 import express from 'express';
 import helmet from 'helmet';
 import { pino } from 'pino';
+import { createIdentityRouters, type IdentityLogger } from '@capital-care/identity';
 import { createLedgerRouters, type LedgerLogger } from '@capital-care/ledger';
 import { createErrorHandler, type ErrorLogger } from './middleware/error-handler.js';
+import { requireUser } from './middleware/require-user.js';
 
-/** The app's logger: business records from the modules, and unexpected errors. */
-export type AppLogger = LedgerLogger & ErrorLogger;
+/** The app's logger: business and audit records from the modules, and unexpected errors. */
+export type AppLogger = LedgerLogger & IdentityLogger & ErrorLogger;
+
+/** Client routes of the web app, answered with index.html (plan door 7). Listed, never a catch-all. */
+const WEB_CLIENT_ROUTES = ['/sign-in', '/settings/password'];
 
 export function createApp(options: { logger?: AppLogger } = {}): express.Express {
   // Structured JSON logs on stdout (docs/tech/definitions/logging.md). Tests pass their own logger.
@@ -31,14 +36,19 @@ export function createApp(options: { logger?: AppLogger } = {}): express.Express
     res.json({ status: 'ok' });
   });
 
-  // Mount routers from modules/ledger
+  // Identity first: its configuration (AUTH_JWT_SECRET, lifetimes) is checked at startup.
+  const { authRouter, verifyAccessToken } = createIdentityRouters({ logger });
+  app.use('/auth', authRouter);
+
+  // Mount routers from modules/ledger. Every data route needs a valid access token.
   const { categoryRouter, accountRouter, transactionRouter } = createLedgerRouters({ logger });
-  app.use('/categories', categoryRouter);
-  app.use('/accounts', accountRouter);
-  app.use('/transactions', transactionRouter);
+  const signedIn = requireUser(verifyAccessToken);
+  app.use('/categories', signedIn, categoryRouter);
+  app.use('/accounts', signedIn, accountRouter);
+  app.use('/transactions', signedIn, transactionRouter);
 
   // Built web app (same origin as the API). Registered after the API routers so it never
-  // shadows them. Served only when WEB_DIST_PATH is set; there is no SPA fallback yet.
+  // shadows them. Served only when WEB_DIST_PATH is set.
   const webDistPath = process.env.WEB_DIST_PATH;
   if (webDistPath) {
     const root = path.resolve(webDistPath);
@@ -55,6 +65,11 @@ export function createApp(options: { logger?: AppLogger } = {}): express.Express
         },
       }),
     );
+    // The web app's client routes load the same page; any other unknown path still answers 404.
+    app.get(WEB_CLIENT_ROUTES, (_req, res) => {
+      res.setHeader('Cache-Control', 'no-cache');
+      res.sendFile(path.join(root, 'index.html'));
+    });
   }
 
   // Error handling middleware (last in the chain)

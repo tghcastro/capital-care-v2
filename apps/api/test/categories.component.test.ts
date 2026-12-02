@@ -5,6 +5,7 @@ import type { Server } from 'node:http';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { closeLedgerDatabase, migrateLedger } from '@capital-care/ledger';
 import { createApp } from '../src/app.js';
+import { bearerFor } from './support/auth.js';
 
 // Component: the whole API app on a disposable database, for CAP-8 child categories. The app gets
 // a logger that keeps its records, so the log records are read from the composed app.
@@ -48,7 +49,7 @@ async function call(method: string, url: string, body?: unknown, userId: string 
   const response = await fetch(`${base}${url}`, {
     method,
     headers: {
-      ...(userId === null ? {} : { 'x-user-id': userId }),
+      ...(userId === null ? {} : { authorization: bearerFor(userId) }),
       ...(body === undefined ? {} : { 'content-type': 'application/json' }),
     },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
