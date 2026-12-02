@@ -67,9 +67,29 @@ The full process, with one feature followed end to end, is in **[docs/workflow.m
 npm run dev
 ```
 
-The API starts on `http://localhost:3000`.
+The API starts on `http://localhost:3000`. It refuses to start without `AUTH_JWT_SECRET`
+(at least 32 characters): copy `.env.example` to `.env` and set it (see
+[Signing in](#signing-in)).
 
 Health check: `curl http://localhost:3000/health`
+
+### Signing in
+
+Every data route needs a session (CAP-5). There is no public sign-up: create the five test
+users `user1@capital-care.test` to `user5@capital-care.test` (passwords
+`<TEST_USER_PASSWORD_PREFIX><n>`, at least 12 characters) on a migrated database:
+
+```bash
+TEST_USER_PASSWORD_PREFIX=choose-a-prefix- pnpm db:seed   # or, in a container: node dist/seed.js
+```
+
+Running it again skips existing users and keeps their passwords. Then sign in at `/sign-in` in
+the web UI, or call `POST /auth/sign-in`: it answers an access token, sent as
+`Authorization: Bearer <token>` on every data request, and sets the `cc_refresh` cookie used by
+`POST /auth/refresh`. Settings: `AUTH_JWT_SECRET`, `AUTH_ACCESS_TOKEN_TTL_SECONDS` (default 900),
+`AUTH_SESSION_IDLE_TTL_SECONDS` (default 604800), `AUTH_COOKIE_SECURE` (default `true`; set it
+to `false` for local HTTP, or the browser will not send the cookie). Details:
+[security.md](docs/tech/definitions/security.md#authentication).
 
 ---
 
@@ -77,7 +97,9 @@ Health check: `curl http://localhost:3000/health`
 
 The app (API + web UI, one image, one origin) runs in a container defined in a single
 `docker-compose.yml`, with one Compose profile per environment. Both run pending
-migrations before the server starts, and both serve the web UI at the root URL.
+migrations before the server starts, and both serve the web UI at the root URL. Both need
+`AUTH_JWT_SECRET` in `.env`, and test users created with `node dist/seed.js` inside the
+container (see [Signing in](#signing-in)).
 
 | Profile | Service | Host port | Database | Command |
 |---------|---------|-----------|----------|---------|
@@ -105,7 +127,7 @@ Every push to `main` and every release tag is published to GitHub Container Regi
 docker pull ghcr.io/tghcastro/capital-care-v2:latest   # most recent build of main
 docker pull ghcr.io/tghcastro/capital-care-v2:0.1.0    # a release (see below)
 
-docker run -p 3000:3000 ghcr.io/tghcastro/capital-care-v2:latest
+docker run -p 3000:3000 -e AUTH_JWT_SECRET=<at-least-32-characters> ghcr.io/tghcastro/capital-care-v2:latest
 curl http://localhost:3000/health
 ```
 
@@ -133,8 +155,14 @@ The pipeline publishes `0.3.0`, `0.3` and `sha-<short-sha>` (it does not move `l
 ```bash
 pnpm build          # compiles TypeScript and copies SQL migrations into dist/
 pnpm db:migrate     # applies pending migrations to DB_PATH (default ./data/capital-care.db)
-pnpm db:generate    # after changing a schema: generates a new SQL migration
+pnpm db:generate    # after changing a ledger schema: generates a new SQL migration
+pnpm db:seed        # creates the five test users (needs TEST_USER_PASSWORD_PREFIX)
 ```
+
+Each module has its own migrations: `modules/ledger` and `modules/identity` (users and
+sessions, with its own migrations table). `db:migrate` applies the ledger's first, then the
+identity module's. Generate an identity migration with
+`pnpm --filter @capital-care/identity db:generate`.
 
 When migrations are pending on an existing database, `db:migrate` first backs it up into
 `BACKUP_DIR` (default `./backups`) and applies nothing if that fails. Create the folder
@@ -153,9 +181,10 @@ The API requests live in a [Bruno](https://www.usebruno.com) collection (open-so
   - `DEV`: `baseUrl` `http://localhost:3000`
   - `PRD`: `baseUrl` `http://localhost:8000`
   - `CI`: `baseUrl` `http://127.0.0.1:3000`, used by the CI `build` job against the built image on an empty database.
-  - `userId` is the user sent in the `X-User-Id` header (every request). `otherUserId` is a second user, used to check that one user cannot read another user's data.
-- **Run from the CLI** (optional): `npm i -g @usebruno/cli`, then `cd tools/bruno/capital-care && bru run --env DEV -r`. Start the API first (see [Running the API](#running-the-api) or [Running with Docker](#running-with-docker)).
-- **Accounts folder:** `Accounts/` mirrors `Categories/`. Its last error request fills `otherUserId`'s accounts up to the account limit (`ACCOUNT_LIMIT`: 5 in DEV, 99 in PRD) and checks that the next create is refused, then deletes everything it created.
+  - Before the first request, the collection signs in as `user1@capital-care.test` and `user2@capital-care.test` (passwords from `TEST_USER_PASSWORD_PREFIX` in your shell, so seed the users first) and sends `Authorization: Bearer {{accessToken}}` on every request. Requests that check one user cannot read another user's data send the second user's token, `{{otherAccessToken}}`. (History: before CAP-5 the collection sent an `X-User-Id` header.)
+- **Run from the CLI** (optional): `npm i -g @usebruno/cli`, then `cd tools/bruno/capital-care && TEST_USER_PASSWORD_PREFIX=<prefix> bru run --env DEV -r`. Start the API first (see [Running the API](#running-the-api) or [Running with Docker](#running-with-docker)).
+- **Accounts folder:** `Accounts/` mirrors `Categories/`. Its last error request fills the second test user's accounts up to the account limit (`ACCOUNT_LIMIT`: 5 in DEV, 99 in PRD) and checks that the next create is refused, then deletes everything it created.
+- **Auth folder:** wrong credentials (`401`), refresh with no session cookie (`401`) and a sign-in.
 - **Transactions folder:** `Transactions/` creates its own category and account, then walks a monthly, a one-off and an instalment transaction through create, month view, edit, settle, undo settlement and stop, and removes everything it created. Its `Errors/` folder covers the 4xx responses (invalid fields, unknown category, another user's transaction, settling twice).
 - **Add requests:** create a `.bru` file in the matching folder (or use *New Request* in Bruno), then commit it with the code. Keep names unique per run (for example with `{{$timestamp}}`), and delete any data the request creates, because PRD data persists.
 
@@ -166,9 +195,13 @@ in the Bruno collection above ([tools/bruno/capital-care](tools/bruno/capital-ca
 is one example, creating a category, to get started:
 
 ```bash
+TOKEN=$(curl -s -X POST http://localhost:3000/auth/sign-in \
+  -H "Content-Type: application/json" \
+  -d '{"email": "user1@capital-care.test", "password": "<prefix>1"}' | jq -r .accessToken)
+
 curl -X POST http://localhost:3000/categories \
   -H "Content-Type: application/json" \
-  -H "X-User-Id: user-123" \
+  -H "Authorization: Bearer $TOKEN" \
   -d '{"name": "Groceries", "description": "Food and household items"}'
 ```
 
@@ -176,7 +209,7 @@ curl -X POST http://localhost:3000/categories \
 ```json
 {
   "id": "550e8400-e29b-41d4-a716-446655440000",
-  "userId": "user-123",
+  "userId": "7f0c2a1e-5b7d-4c8e-9a51-3d2b6f4e8c10",
   "name": "Groceries",
   "description": "Food and household items",
   "createdAt": "2026-11-06T13:45:30.123Z",
@@ -216,7 +249,8 @@ npm run lint         # ESLint (if setup complete)
 ```
 capital-care/
   apps/api/                    # Express API app
-    src/app.ts                 # Composition root, mounts routers
+    src/app.ts                 # Composition root, mounts routers behind requireUser
+  modules/identity/            # Users, sessions, sign-in, passwords (own migrations)
   modules/ledger/              # Category, transaction, account logic
     src/
       category/                # Category aggregate (C R U D)

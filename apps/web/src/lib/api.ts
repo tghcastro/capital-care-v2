@@ -1,6 +1,10 @@
 import { createApiClient } from '@capital-care/shared';
+import { getSession, refreshSession, sessionExpired } from './session';
 
-/** The signed-in user. Hardcoded for now: the same user the API tests use. */
-export const CURRENT_USER = { id: 'alice' } as const;
-
-export const api = createApiClient({ baseUrl: '', userId: CURRENT_USER.id });
+/** The API client of the signed-in user: the token comes from the in-memory session. */
+export const api = createApiClient({
+  baseUrl: '',
+  getAccessToken: () => getSession().accessToken,
+  refreshAccessToken: refreshSession,
+  onSessionExpired: sessionExpired,
+});

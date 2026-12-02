@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
+import { AppHeader } from '../components/AppHeader';
 import { Button, Card, compactInput } from '../components/ui';
 import { branchIds, flattenTree } from '../features/category/categoryTree';
 import { FilterPanel, type PanelValues } from '../features/ledger/FilterPanel';
@@ -7,7 +8,7 @@ import { groupByDay, NONE } from '../features/transaction/ledgerView';
 import { QuickAdd } from '../features/transaction/QuickAdd';
 import { SettleAmount } from '../features/transaction/SettleAmount';
 import { TransactionDetails } from '../features/transaction/TransactionDetails';
-import { api, CURRENT_USER } from '../lib/api';
+import { api } from '../lib/api';
 import { groupTitle, monthOf, shiftMonth } from '../lib/dates';
 import { formatAmount } from '../lib/money';
 import { useCurrentMonth } from '../lib/useCurrentMonth';
@@ -119,14 +120,7 @@ export function TransactionsPage() {
 
   return (
     <div className="min-h-screen">
-      <header className="border-b border-hairline bg-white px-6 py-3">
-        <div className="mx-auto flex max-w-7xl items-center justify-between">
-          <h1 className="text-2xl font-bold text-primary">Capital Care</h1>
-          <p className="text-sm font-medium text-body">
-            Signed in as <span>{CURRENT_USER.id}</span>
-          </p>
-        </div>
-      </header>
+      <AppHeader />
 
       <main className="mx-auto max-w-7xl space-y-4 p-6">
         <section aria-label="Controls" className="space-y-4">

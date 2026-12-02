@@ -263,7 +263,7 @@ describe('Transaction details page', () => {
         api.requests.push({
           method: 'POST',
           url: '/transactions',
-          userId: null,
+          authorization: null,
           body: await request.clone().json(),
         });
         return HttpResponse.json({}, { status: 201 });

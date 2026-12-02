@@ -48,6 +48,12 @@ beforeEach(async () => {
 
   const app = express();
   app.use(express.json());
+  // apps/api's requireUser puts the verified user id in res.locals; this stands in for it.
+  app.use((req, res, next) => {
+    const user = req.headers['x-test-user'];
+    if (typeof user === 'string' && user.length > 0) res.locals.userId = user;
+    next();
+  });
   app.use(
     '/transactions',
     createTransactionRouter(new TransactionService(new TransactionRepository(db), accounts, categories)),
@@ -68,7 +74,7 @@ async function call(method: string, url: string, userId: string | null, body?: u
   const response = await fetch(`${base}${url}`, {
     method,
     headers: {
-      ...(userId === null ? {} : { 'x-user-id': userId }),
+      ...(userId === null ? {} : { 'x-test-user': userId }),
       ...(body === undefined ? {} : { 'content-type': 'application/json' }),
     },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -253,7 +259,7 @@ describe('transaction routes (HTTP)', () => {
         const response = await fetch(`${base}${url}`, {
           method,
           headers: {
-            ...(userId === null ? {} : { 'x-user-id': userId }),
+            ...(userId === null ? {} : { 'x-test-user': userId }),
             ...(body === undefined ? {} : { 'content-type': 'application/json' }),
           },
           ...(body === undefined ? {} : { body: JSON.stringify(body) }),

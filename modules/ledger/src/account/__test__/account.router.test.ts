@@ -29,6 +29,12 @@ beforeEach(async () => {
 
   const app = express();
   app.use(express.json());
+  // apps/api's requireUser puts the verified user id in res.locals; this stands in for it.
+  app.use((req, res, next) => {
+    const user = req.headers['x-test-user'];
+    if (typeof user === 'string' && user.length > 0) res.locals.userId = user;
+    next();
+  });
   app.use('/accounts', createAccountRouter(new AccountService(new AccountRepository(db), LIMIT)));
 
   await new Promise<void>((resolve) => {
@@ -67,7 +73,7 @@ async function call(
 ): Promise<Reply> {
   const user = options.user === undefined ? 'alice' : options.user;
   const headers: Record<string, string> = {};
-  if (user !== null) headers['x-user-id'] = user;
+  if (user !== null) headers['x-test-user'] = user;
   if (options.body !== undefined) headers['content-type'] = 'application/json';
 
   const response = await fetch(`${base}${route}`, {

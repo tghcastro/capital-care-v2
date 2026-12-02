@@ -2,14 +2,22 @@
 
 ## Authentication
 
-- **JWT** planned as the long-term mechanism, but **not implemented initially**.
-- **Interim approach:** until JWT is wired up, the "current user" is identified via a request header (e.g. `X-User-Id`) instead of real auth. Isolate this behind a single piece of middleware that resolves "current user id" for the request — services/routes should depend on that resolved value, not read the header directly. When JWT is implemented, only that middleware changes (header lookup → verified token claim); services, routes, and authorization checks stay untouched.
-- This middleware lives in the shared `middleware/` folder (see [architecture.md](./architecture.md#api-layering--composition)) — it is cross-cutting and intentionally not owned by any single aggregate.
-- **No acting user → `401`.** If a request carries no acting-user identity (missing header today; missing, invalid or expired token once JWT exists), the middleware rejects it with an unauthenticated error (`401`, e.g. `UnauthenticatedError` in the shared error hierarchy per [api.md](./api.md#error-handling)). Exempt routes: `POST /users` (registration) and `GET /health`.
-- **Unknown or deleted acting user → `404`.** The middleware only resolves the id; whether that user exists and is active is checked by the services (through the User service, never its repository), which throw `NotFoundError` (`404`). "Never existed" and "deleted" get the identical response, so it doesn't reveal whether a user ever existed. The check lives in services rather than the middleware so documented exceptions (e.g. repeating a deletion of one's own profile) stay possible.
-- The web client sets the acting-user header only in the shared API client in `packages/shared` (see [web.md](./web.md#api-client)).
-- The interim header is **not** a security barrier — any caller can send any id. The uniform `404` limits what probing reveals, but real protection arrives with JWT.
-- Entities tied to a user (Account, Transaction, etc.) still carry their normal owner/user reference column — that's a data-modeling requirement independent of how the current user is identified, not something deferred.
+Built in-house in `modules/identity` (CAP-5); no external identity provider. History: until CAP-5 the acting user was whatever id the caller sent in an `X-User-Id` header, which anyone could forge; that header is gone and no code reads it.
+
+- **Sign-in:** `POST /auth/sign-in` with `email` and `password`. Emails are stored trimmed and lower-case. Every failure (unknown email, wrong password, deleted user) answers the same `401` `Invalid email or password`, and an unknown email still runs one hash check, so the answer does not reveal which accounts exist.
+- **Access token:** a JWT signed with `HS256` and `AUTH_JWT_SECRET` (at least 32 characters; the app refuses to start otherwise), claims `sub` (user id), `iss` `capital-care`, `iat`, `exp`. It lives `AUTH_ACCESS_TOKEN_TTL_SECONDS` (default 900). The client sends it as `Authorization: Bearer <token>` and keeps it in memory only, never in `localStorage`, `sessionStorage` or a script-readable cookie.
+- **Refresh cookie:** `cc_refresh`, `HttpOnly; SameSite=Strict; Path=/auth; Max-Age=<AUTH_SESSION_IDLE_TTL_SECONDS>`, plus `Secure` unless `AUTH_COOKIE_SECURE=false` (only for local HTTP). It holds a random token; the server stores only its SHA-256 hash in `user_session`, one row per signed-in device. `POST /auth/refresh` rotates it and moves the session's idle deadline forward (sliding, default 7 days, `AUTH_SESSION_IDLE_TTL_SECONDS`); a reused or expired value answers `401` and clears the cookie.
+- **Sign-out:** `POST /auth/sign-out` revokes the session on the server and clears the cookie (`204`, also with no session).
+- **Change password:** `POST /auth/password` (bearer token, `currentPassword`, `newPassword`). Passwords are 12 to 128 characters and must differ from the current one. A change revokes every other session of the user; other devices keep access only until their access token expires (pure JWT, accepted trade-off).
+- **Passwords:** stored only as Argon2id hashes (`@node-rs/argon2`, library defaults, PHC string in `password_hash`).
+- **`requireUser` middleware:** the single place that resolves the acting user. It lives in the shared `middleware/` folder of `apps/api` (see [architecture.md](./architecture.md#api-layering--composition)), verifies the bearer token through the check `modules/identity` exports, and puts the user id in `res.locals.userId`. Services and routes depend on that resolved value and never read credentials themselves.
+- **No acting user → `401`.** A data request (`/categories`, `/accounts`, `/transactions`) with no token, a malformed, forged or expired one answers `401` `UnauthorizedError` `Authentication required`. Exempt routes: `GET /health`, the `/auth` routes and the web app's static files and client routes.
+- **No public user creation.** No route creates a user (`POST /users` answers `404`). Test users are created by the seed command (`pnpm db:seed`, `node dist/seed.js` in the image) with passwords `<TEST_USER_PASSWORD_PREFIX><n>`; user management is a later PRD.
+- **Another user's data → `404`.** Services scope every lookup by the acting user, so another user's record answers `404`, the same as one that never existed.
+- The web client sets the `Authorization` header only in the shared API client in `packages/shared` (see [web.md](./web.md#api-client)).
+- Entities tied to a user (Account, Transaction, etc.) carry their owner's id in a `userId` text column with no foreign key to `user` (the ledger never imports the identity module).
+- **Audit record:** sign-in, sign-out and password change each write one log line (see [logging.md](./logging.md#audit-record)).
+- **Not yet:** rate limiting and lockout, password recovery, user management, MFA (each a later PRD).
 
 ## Security Headers
 

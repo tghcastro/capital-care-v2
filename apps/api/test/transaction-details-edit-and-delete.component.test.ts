@@ -5,6 +5,7 @@ import type { Server } from 'node:http';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { closeLedgerDatabase, migrateLedger } from '@capital-care/ledger';
 import { createApp } from '../src/app.js';
+import { bearerFor } from './support/auth.js';
 
 // Component: the whole API app on a disposable database, through the CAP-9 plan's examples
 // (`.specs/features/transaction-details-edit-and-delete/plan.md`). Titles carry TD<n>, the check.
@@ -43,7 +44,7 @@ async function call(method: string, url: string, body?: unknown) {
   const response = await fetch(`${base}${url}`, {
     method,
     headers: {
-      'x-user-id': ALICE,
+      authorization: bearerFor(ALICE),
       ...(body === undefined ? {} : { 'content-type': 'application/json' }),
     },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),

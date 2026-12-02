@@ -16,6 +16,7 @@ FROM base AS deps
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml .npmrc .pnpmfile.cjs ./
 COPY apps/api/package.json apps/api/
 COPY apps/web/package.json apps/web/
+COPY modules/identity/package.json modules/identity/
 COPY modules/ledger/package.json modules/ledger/
 COPY packages/shared/package.json packages/shared/
 RUN pnpm install --frozen-lockfile

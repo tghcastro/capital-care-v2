@@ -11,6 +11,7 @@
     // ledger and shared sources join this program, so rootDir must cover them.
     "rootDir": "../..",
     "paths": {
+      "@capital-care/identity": ["../../modules/identity/src/index.ts"],
       "@capital-care/ledger": ["../../modules/ledger/src/index.ts"],
       "@capital-care/shared": ["../../packages/shared/src/index.ts"]
     }

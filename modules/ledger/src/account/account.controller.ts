@@ -1,3 +1,4 @@
+import { actingUserId } from '../shared/acting-user.js';
 import { Router, type Request, type Response } from 'express';
 import { createAccountSchema, updateAccountSchema } from './account.dto.js';
 import type { AccountService } from './account.service.js';
@@ -11,7 +12,7 @@ export function createAccountRouter(service: AccountService): Router {
   const router = Router();
 
   router.post('/', (req: Request, res: Response) => {
-    const userId = currentUserId(req, res);
+    const userId = actingUserId(res);
     if (!userId) return;
 
     const parsed = createAccountSchema.safeParse(req.body ?? {});
@@ -21,7 +22,7 @@ export function createAccountRouter(service: AccountService): Router {
   });
 
   router.get('/', (req: Request, res: Response) => {
-    const userId = currentUserId(req, res);
+    const userId = actingUserId(res);
     if (!userId) return;
 
     return respond(res, () =>
@@ -30,7 +31,7 @@ export function createAccountRouter(service: AccountService): Router {
   });
 
   router.patch('/:id', (req: IdRequest, res: Response) => {
-    const userId = currentUserId(req, res);
+    const userId = actingUserId(res);
     if (!userId) return;
 
     const parsed = updateAccountSchema.safeParse(req.body ?? {});
@@ -42,7 +43,7 @@ export function createAccountRouter(service: AccountService): Router {
   });
 
   router.delete('/:id', (req: IdRequest, res: Response) => {
-    const userId = currentUserId(req, res);
+    const userId = actingUserId(res);
     if (!userId) return;
 
     return respond(res, () => {
@@ -52,15 +53,6 @@ export function createAccountRouter(service: AccountService): Router {
   });
 
   return router;
-}
-
-function currentUserId(req: Request, res: Response): string | null {
-  const header = req.headers['x-user-id'];
-  if (typeof header !== 'string' || header.trim().length === 0) {
-    res.status(401).json({ type: 'UnauthorizedError', detail: 'User ID required' });
-    return null;
-  }
-  return header;
 }
 
 function sendValidationError(res: Response, detail: string | undefined): Response {

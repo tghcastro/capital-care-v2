@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { describe, expect, it } from 'vitest';
 import { server } from '../../mocks/server';
-import { mockApi, occ, renderPage, type ApiState } from './testkit';
+import { mockApi, occ, renderPage, type ApiState, TEST_BEARER } from './testkit';
 
 // Component: the category tree on the transactions page (plan S8), with the API answered by MSW.
 const node = (
@@ -52,7 +52,7 @@ function listed(region: HTMLElement): [string, string][] {
 }
 
 function record(api: ApiState, method: string, url: string, body: unknown) {
-  api.requests.push({ method, url, userId: 'alice', body });
+  api.requests.push({ method, url, authorization: TEST_BEARER, body });
 }
 
 describe('category tree panel', () => {

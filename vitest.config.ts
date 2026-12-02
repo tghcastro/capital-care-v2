@@ -9,12 +9,15 @@ export default defineConfig({
         resolve: {
           // Tests of apps/api import the ledger module from source, so they never need a prior build.
           alias: {
+            '@capital-care/identity': fileURLToPath(new URL('./modules/identity/src/index.ts', import.meta.url)),
             '@capital-care/ledger': fileURLToPath(new URL('./modules/ledger/src/index.ts', import.meta.url)),
           },
         },
         test: {
           name: 'node',
           environment: 'node',
+          // The identity module refuses to start without a secret of at least 32 characters.
+          env: { AUTH_JWT_SECRET: 'test-only-secret-0123456789abcdefghijklmnop' },
           globals: true,
           include: ['**/__test__/**/*.test.ts', 'apps/api/test/**/*.test.ts'],
           exclude: ['**/node_modules/**', 'apps/web/**'],

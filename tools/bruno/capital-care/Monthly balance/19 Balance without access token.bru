@@ -1,5 +1,5 @@
 meta {
-  name: 19 Balance without X-User-Id
+  name: 19 Balance without access token
   type: http
   seq: 19
 }
@@ -11,7 +11,7 @@ get {
 }
 
 script:pre-request {
-  req.deleteHeader("X-User-Id");
+  req.deleteHeader("Authorization");
 }
 
 assert {

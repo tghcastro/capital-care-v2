@@ -1,0 +1,40 @@
+{
+  "name": "@capital-care/identity",
+  "version": "0.0.1",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "engines": {
+    "node": "^24"
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "lint": "eslint src/",
+    "type-check": "tsc -p tsconfig.typecheck.json",
+    "test": "vitest",
+    "db:generate": "NODE_OPTIONS=\"--require ./scripts/drizzle-resolve.cjs\" drizzle-kit generate"
+  },
+  "dependencies": {
+    "@node-rs/argon2": "^2.0.2",
+    "better-sqlite3": "^13.2.0",
+    "drizzle-orm": "^0.45.4",
+    "express": "^5.0.0",
+    "jose": "^6.0.0",
+    "uuid": "^14.0.3",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.6.8",
+    "@types/express": "^5.0.6",
+    "@types/node": "^26.6.11",
+    "drizzle-kit": "^0.31.11",
+    "typescript": "^6.0.3",
+    "vitest": "^5.1.2"
+  }
+}

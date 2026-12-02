@@ -94,40 +94,105 @@ export class ApiError extends Error {
   }
 }
 
-export interface ApiClientOptions {
-  baseUrl: string;
-  userId: string;
+/** What the API shows of the signed-in user. */
+export interface PublicUser {
+  id: string;
+  email: string;
+  name: string;
+}
+
+/** The answer of `POST /auth/sign-in` and `POST /auth/refresh`. */
+export interface SignedIn {
+  accessToken: string;
+  /** Lifetime of the access token, in seconds. */
+  expiresIn: number;
+  user: PublicUser;
+}
+
+type RequestInitLite = { method: string; headers: Record<string, string>; body?: string; credentials: 'same-origin' };
+
+function initOf(method: string, body: unknown, headers: Record<string, string> = {}): RequestInitLite {
+  const init: RequestInitLite = { method, headers: { ...headers }, credentials: 'same-origin' };
+  if (body !== undefined) {
+    init.headers['Content-Type'] = 'application/json';
+    init.body = JSON.stringify(body);
+  }
+  return init;
+}
+
+/** A non-2xx answer as an `ApiError`, with the API's `detail` and `reference` when it sent them. */
+async function errorOf(response: Response): Promise<ApiError> {
+  let detail = 'Something went wrong';
+  let reference: string | undefined;
+  try {
+    const parsed: unknown = await response.json();
+    if (typeof parsed === 'object' && parsed !== null) {
+      if ('detail' in parsed && typeof parsed.detail === 'string' && parsed.detail) {
+        detail = parsed.detail;
+      }
+      if ('reference' in parsed && typeof parsed.reference === 'string' && parsed.reference) {
+        reference = parsed.reference;
+      }
+    }
+  } catch {
+    // keep the generic message
+  }
+  return new ApiError(response.status, detail, reference);
 }
 
 /**
- * The typed API client. It is the only place that sets the acting-user header
- * (`X-User-Id` today, a JWT later); components and hooks never set it.
+ * The `/auth` calls that need no access token. The refresh token travels only in the HttpOnly
+ * `cc_refresh` cookie, which the browser sends by itself; no script ever reads it.
  */
-export function createApiClient({ baseUrl, userId }: ApiClientOptions) {
+export function createAuthClient({ baseUrl }: { baseUrl: string }) {
+  return {
+    async signIn(email: string, password: string): Promise<SignedIn> {
+      const response = await fetch(`${baseUrl}/auth/sign-in`, initOf('POST', { email, password }));
+      if (!response.ok) throw await errorOf(response);
+      return (await response.json()) as SignedIn;
+    },
+    /** A new access token from the session cookie, or `null` when there is no active session. */
+    async refresh(): Promise<SignedIn | null> {
+      const response = await fetch(`${baseUrl}/auth/refresh`, initOf('POST', undefined));
+      if (!response.ok) return null;
+      return (await response.json()) as SignedIn;
+    },
+    async signOut(): Promise<void> {
+      await fetch(`${baseUrl}/auth/sign-out`, initOf('POST', undefined));
+    },
+  };
+}
+
+export type AuthClient = ReturnType<typeof createAuthClient>;
+
+export interface ApiClientOptions {
+  baseUrl: string;
+  /** The access token held in memory, or `null` when signed out. */
+  getAccessToken: () => string | null;
+  /** Renews the access token after a `401`; resolves the new token, or `null` when that fails. */
+  refreshAccessToken: () => Promise<string | null>;
+  /** Called when a `401` could not be cured by one refresh: the session has expired. */
+  onSessionExpired?: () => void;
+}
+
+/**
+ * The typed API client. It is the only place that sets the `Authorization: Bearer` header;
+ * components and hooks never set it. A `401` triggers one refresh and one repeat of the request.
+ */
+export function createApiClient({ baseUrl, getAccessToken, refreshAccessToken, onSessionExpired }: ApiClientOptions) {
+  async function send(method: string, path: string, body: unknown, token: string | null): Promise<Response> {
+    const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
+    return fetch(`${baseUrl}${path}`, initOf(method, body, headers));
+  }
+
   async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
-    const headers: Record<string, string> = { 'X-User-Id': userId };
-    if (body !== undefined) headers['Content-Type'] = 'application/json';
-    const init: { method: string; headers: Record<string, string>; body?: string } = { method, headers };
-    if (body !== undefined) init.body = JSON.stringify(body);
-    const response = await fetch(`${baseUrl}${path}`, init);
-    if (!response.ok) {
-      let detail = 'Something went wrong';
-      let reference: string | undefined;
-      try {
-        const parsed: unknown = await response.json();
-        if (typeof parsed === 'object' && parsed !== null) {
-          if ('detail' in parsed && typeof parsed.detail === 'string' && parsed.detail) {
-            detail = parsed.detail;
-          }
-          if ('reference' in parsed && typeof parsed.reference === 'string' && parsed.reference) {
-            reference = parsed.reference;
-          }
-        }
-      } catch {
-        // keep the generic message
-      }
-      throw new ApiError(response.status, detail, reference);
+    let response = await send(method, path, body, getAccessToken());
+    if (response.status === 401) {
+      const token = await refreshAccessToken();
+      if (token) response = await send(method, path, body, token);
+      if (response.status === 401) onSessionExpired?.();
     }
+    if (!response.ok) throw await errorOf(response);
     if (response.status === 204) return undefined as T;
     return (await response.json()) as T;
   }
@@ -136,7 +201,8 @@ export function createApiClient({ baseUrl, userId }: ApiClientOptions) {
     `/transactions/${encodeURIComponent(id)}/occurrences/${date}`;
 
   return {
-    userId,
+    changePassword: (currentPassword: string, newPassword: string) =>
+      request<undefined>('POST', '/auth/password', { currentPassword, newPassword }),
     async listMonth(month: string, filters: MonthFilters = NO_FILTER): Promise<Occurrence[]> {
       const body = await request<{ occurrences: Occurrence[] }>(
         'GET',

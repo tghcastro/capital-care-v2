@@ -36,7 +36,7 @@ capital-care/
 
 ## API Layering & Composition
 
-- **Apps = bootstraps, modules = logic.** `apps/api` only wires Express and mounts routers; all business logic lives in `modules/<module>/`. Capital Care is one bounded context today, so there is a single module, `modules/ledger/`, holding one folder per **aggregate** (business entity: `user/`, `account/`, `category/`, `transaction/`):
+- **Apps = bootstraps, modules = logic.** `apps/api` only wires Express and mounts routers; all business logic lives in `modules/<module>/`. There are two modules (see [ADR 002](../../adr/002-identity-as-a-separate-module.md)): `modules/ledger/` (aggregates `account/`, `category/`, `transaction/`) and `modules/identity/` (aggregate `user/`: users, sessions, sign-in, passwords; CAP-5). Each holds one folder per **aggregate** (business entity), with the same layout:
   ```
   modules/ledger/
     user/                       # aggregate — same shape repeats for account/, category/, transaction/
@@ -57,13 +57,15 @@ capital-care/
   ```
   ```
   apps/api/src/
-    middleware/   # error handler, current-user resolver, helmet, etc. — HTTP wiring, not module business logic
-    app.ts        # composition root — wires express(), mounts modules/ledger's routers
+    middleware/   # error handler, requireUser (bearer token → res.locals.userId), etc. — HTTP wiring, not module business logic
+    app.ts        # composition root — wires express(), mounts modules/identity's /auth router and modules/ledger's routers behind requireUser
+    migrate.ts    # migration step: the ledger's migrations, then the identity module's
+    seed.ts       # creates the five test users (pnpm db:seed)
   ```
 - Within an aggregate, the call chain still only calls the layer directly below it (controller → service → repository).
 - **Boundary rule:** an aggregate may call another aggregate's `service` only, never its `repository` directly — keeps each aggregate's table(s)/queries encapsulated. Example: `transaction.service.ts` calls `accountService.getById(...)`, never `accountRepository`. See [database.md](./database.md#entity--table-naming-state-isolation) for the matching table-ownership/naming rule.
 - **`index.ts` exports only the facade + routers (+ the types needed to use them).** `ledger.facade.ts` is for in-process/same-module callers; the routers are the pragmatic Express equivalent of what a NestJS module would auto-register from controller decorators. Domain types (e.g. `User`) are exported too, since callers need to know the shape of what the facade/router returns — repositories, services, and entities are never imported from outside `modules/ledger`.
-- **Adding a second module:** once a second bounded context exists (e.g. a future `modules/investments/`), modules call each other only through their `index.ts` facade — never import another module's service/repository/entity directly, same rule as the aggregate boundary above, one level up.
+- **Modules never import each other:** `modules/ledger` never imports `@capital-care/identity` and the reverse (ARCH-1 below). The ledger keeps only the owner's id in a `userId` column; `apps/api` composes both, handing the ledger the verified user id through `res.locals.userId`.
 - **Scope of "modular":** adopted modules folder structure, aggregate-per-entity, facade + restricted `index.ts` exports, and co-located tests; deliberately not adopted: per-module DB connections, a DI container, or `<module>.module.ts` (that file exists in temp.md's NestJS source only to register providers with a DI container — Capital Care has none, so `index.ts` does that wiring directly instead) — multiple modules/subdomain splitting only make sense once there's more than one bounded context.
 - **Composition/wiring: manual factory functions, no DI container.** Dependencies are passed explicitly (`createUserService(createUserRepository(db))`), wired once in `modules/ledger/index.ts`. Chosen specifically for AI-assisted development: everything is visible in plain TypeScript with no decorators/reflection/runtime container magic, so an agent (and the compiler) can trace and verify dependencies directly from the code — consistent with the low-ceremony rationale behind picking Express over NestJS (see [api.md](./api.md)).
 
@@ -77,7 +79,8 @@ capital-care/
 
 ## Environment Configuration
 
-- All configuration (DB file path/connection string, future JWT secret, etc.) comes from a `.env` file — never hardcoded. Commit a `.env.example` template; the actual `.env` stays gitignored.
+- All configuration (DB file path/connection string, JWT secret, etc.) comes from a `.env` file — never hardcoded. Commit a `.env.example` template; the actual `.env` stays gitignored.
+- **Authentication settings** (read by `modules/identity` at startup; a bad value stops the app with a message naming the variable): `AUTH_JWT_SECRET` (required, at least 32 characters), `AUTH_ACCESS_TOKEN_TTL_SECONDS` (default 900), `AUTH_SESSION_IDLE_TTL_SECONDS` (default 604800), `AUTH_COOKIE_SECURE` (default `true`; `false` only for local HTTP). `TEST_USER_PASSWORD_PREFIX` is read only by the seed command. See [security.md](./security.md#authentication).
 - **Web app location:** `WEB_DIST_PATH` is the directory of the built web app (`apps/web/dist`) that the API serves on its own port, on the same origin (see [web.md](./web.md#same-origin-serving)). It is optional: when unset, the API serves no static files. The Dockerfile sets it to `/app/public`; `.env.example` documents it.
 - **Environment ports:** DEV host port `3000`, PRD host port `8000`. The container always listens on `3000` internally. The host port is set via `DEV_PORT`/`PRD_PORT` in `docker-compose.yml` (profiles `dev` and `prod`).
 

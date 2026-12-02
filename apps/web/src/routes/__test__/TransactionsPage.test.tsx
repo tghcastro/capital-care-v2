@@ -4,7 +4,7 @@ import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { server } from '../../mocks/server';
 import type { Occurrence } from '@capital-care/shared';
-import { mockApi, occ, renderPage } from './testkit';
+import { mockApi, occ, renderPage, TEST_BEARER } from './testkit';
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-11-16T12:00:00') });
@@ -16,14 +16,14 @@ afterEach(() => {
 const user = () => userEvent.setup();
 
 describe('TransactionsPage', () => {
-  it('shows Capital Care and alice and sends X-User-Id alice on every request', async () => {
+  it('shows Capital Care and alice and sends the bearer token on every request', async () => {
     const api = mockApi({ occurrences: [occ()] });
     renderPage();
     expect(await screen.findByRole('heading', { name: 'Capital Care' })).toBeInTheDocument();
     expect(await screen.findByText('Groceries')).toBeInTheDocument();
     expect(screen.getByText('alice')).toBeInTheDocument();
     expect(api.requests.length).toBeGreaterThanOrEqual(3);
-    expect(api.requests.every((r) => r.userId === 'alice')).toBe(true);
+    expect(api.requests.every((r) => r.authorization === TEST_BEARER)).toBe(true);
   });
 
   it('loads the current month', async () => {
@@ -182,7 +182,7 @@ describe('TransactionsPage quick add', () => {
     server.use(
       http.post('/transactions', async ({ request }) => {
         const body = (await request.json()) as Record<string, string>;
-        api.requests.push({ method: 'POST', url: '/transactions', userId: 'alice', body });
+        api.requests.push({ method: 'POST', url: '/transactions', authorization: TEST_BEARER, body });
         api.occurrences = [
           occ({ description: body.description ?? '', amount: body.amount ?? '0' }),
         ];
@@ -215,7 +215,7 @@ describe('TransactionsPage quick add', () => {
           api.requests.push({
             method: 'POST',
             url: '/transactions',
-            userId: 'alice',
+            authorization: TEST_BEARER,
             body: await request.json(),
           });
           return HttpResponse.json({ id: 't9' }, { status: 201 });
@@ -242,7 +242,7 @@ describe('TransactionsPage quick add', () => {
         api.requests.push({
           method: 'POST',
           url: '/transactions',
-          userId: 'alice',
+          authorization: TEST_BEARER,
           body: await request.json(),
         });
         return HttpResponse.json({ id: 't9' }, { status: 201 });
@@ -326,7 +326,7 @@ describe('TransactionsPage settlement', () => {
     const api = mockApi({ occurrences: [occ()] });
     server.use(
       http.put('/transactions/t1/occurrences/2026-11-16/settlement', () => {
-        api.requests.push({ method: 'PUT', url: 'settle', userId: 'alice', body: undefined });
+        api.requests.push({ method: 'PUT', url: 'settle', authorization: TEST_BEARER, body: undefined });
         api.occurrences = [occ({ status: 'settled' })];
         return HttpResponse.json({});
       })

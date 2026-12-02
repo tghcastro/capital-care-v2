@@ -1,0 +1,31 @@
+meta {
+  name: 03 Sign in
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/auth/sign-in
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "email": "user1@capital-care.test",
+    "password": "{{process.env.TEST_USER_PASSWORD_PREFIX}}1"
+  }
+}
+
+assert {
+  res.status: eq 200
+  res.body.accessToken: isString
+  res.body.expiresIn: isNumber
+  res.body.user.email: eq user1@capital-care.test
+  res.body.user.passwordHash: isUndefined
+}
+
+script:post-response {
+  bru.setVar("accessToken", res.body.accessToken);
+  bru.setVar("userId", res.body.user.id);
+}

@@ -29,6 +29,10 @@ concurrency:
 env:
   IMAGE_NAME: ghcr.io/tghcastro/capital-care-v2
   LOCAL_IMAGE: capital-care-api:ci
+  # Not secrets: values for throwaway CI containers only. The app refuses to start without an
+  # AUTH_JWT_SECRET of at least 32 characters; the seed builds test passwords from the prefix.
+  CI_AUTH_JWT_SECRET: ci-only-jwt-secret-not-used-anywhere-else
+  TEST_USER_PASSWORD_PREFIX: ci-test-password-
 
 jobs:
   test:
@@ -110,7 +114,7 @@ jobs:
       - name: Smoke test
         run: |
           docker load -i /tmp/image.tar
-          docker run -d --name smoke -p 3000:3000 "$LOCAL_IMAGE"
+          docker run -d --name smoke -p 3000:3000 -e AUTH_JWT_SECRET="$CI_AUTH_JWT_SECRET" "$LOCAL_IMAGE"
           for i in $(seq 1 30); do
             body=$(curl -fsS http://127.0.0.1:3000/health || true)
             if [ "$body" = '{"status":"ok"}' ]; then
@@ -141,7 +145,7 @@ jobs:
       # container with no volume, so every run starts from an empty database.
       - name: Start image for API tests
         run: |
-          docker run -d --name api-tests -p 3000:3000 "$LOCAL_IMAGE"
+          docker run -d --name api-tests -p 3000:3000 -e AUTH_JWT_SECRET="$CI_AUTH_JWT_SECRET" "$LOCAL_IMAGE"
           for i in $(seq 1 30); do
             body=$(curl -fsS http://127.0.0.1:3000/health || true)
             [ "$body" = '{"status":"ok"}' ] && exit 0
@@ -149,6 +153,9 @@ jobs:
           done
           echo "::error::API tests container did not become healthy within 30 seconds"
           exit 1
+      # The collection signs in as user1 and user2: create the five test users first.
+      - name: Seed test users
+        run: docker exec -e TEST_USER_PASSWORD_PREFIX="$TEST_USER_PASSWORD_PREFIX" api-tests node dist/seed.js
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
@@ -290,7 +297,7 @@ jobs:
           set -euo pipefail
           image="$IMAGE_NAME:${TAG#v}"
           docker pull "$image"
-          docker run -d --name published -p 3000:3000 "$image"
+          docker run -d --name published -p 3000:3000 -e AUTH_JWT_SECRET="$CI_AUTH_JWT_SECRET" "$image"
           body=""
           for i in $(seq 1 30); do
             body=$(curl -fsS http://127.0.0.1:3000/health || true)
