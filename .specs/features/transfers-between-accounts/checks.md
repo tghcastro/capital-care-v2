@@ -5,7 +5,7 @@ Run node: `npx vitest run --project node --reporter=verbose`
 Run web: `npx vitest run --project web --reporter=verbose`
 Plan: `.specs/features/transfers-between-accounts/plan.md`
 
-29 checks in 5 slices · 2 one-way doors · 0 open
+31 checks in 5 slices · 2 one-way doors · 0 open
 
 The API tests (`apps/api/test/transfers-between-accounts.component.test.ts`) drive the real API on a disposable database through the plan's examples (accounts Bank and Cash; categories Income, Savings, Leisure; Salary 3,000.00, Restaurant 500.00, transfer "Cash for trip" 200.00 on 2027-03-10). The migration test (`modules/ledger/src/transaction/__test__/transfer.migration.test.ts`) runs migrations up to 0005, writes a transaction, then runs 0006. The backup test is in `modules/ledger/src/backup/__test__/backup.integration.test.ts`. The page tests (`apps/web/src/routes/__test__/Transfers.test.tsx`) perform each gesture with Testing Library against MSW and read what the page sent. Test titles carry `TR<n>`, the number of the check they prove.
 
@@ -115,14 +115,22 @@ Proof: run node | ✓ backup integration > TR28 a backup and restore keeps a tra
 **C29** - Migration 0006 on a database holding a transaction gives it `kind = 'entry'` and `destinationAccountId = null` on its revision and settlement (door 1)
 Proof: run node | ✓ transfer migration > TR29 migration 0006 makes every existing transaction an entry with no destination
 
+### Appended after verification
+
+**C30** - Patching a transfer with `type: "receipt"` answers `400` with `type must not be sent for a transfer`; patching "Salary" with a `destinationAccountId` answers `400` with `destinationAccountId is only for a transfer`; both are listed unchanged (AC 3, on edit; Verifier F1)
+Proof: run node | ✓ Transfers > TR30 editing refuses a type on a transfer and a destination on an entry
+
+**C31** - A transfer whose `destinationAccountId` is another user's account or an unknown id answers `400` with `destinationAccountId must be an existing one of yours` on create, stores nothing; the same on edit leaves the transfer unchanged (Swept authorization; Verifier F2)
+Proof: run node | ✓ Transfers > TR31 a destination account that is unknown or of another user is refused
+
 ## Coverage
 
 | Set (size) | Member -> proof | Unproven |
 | --- | --- | --- |
 | PRD journey states (16) | create one-off C1, C6 · same account C2, C7, C23 · recurring C4 · instalment C5 · month list C8, C10 · summary without filters C12 · account filter C13 · both accounts C14 · category filter C11, C15 · settle C16, C24 · settle different amount C16 · undo C18 · edit C19, C23 · stop C20 · delete C21, C22 · account deleted C25, C26 · category deleted C27 | - |
-| `POST /transactions` statuses this feature adds to (2) | 201 C1 · 400 C2, C3 | - |
+| `POST /transactions` statuses this feature adds to (2) | 201 C1 · 400 C2, C3, C31 | - |
 | `GET /transactions?month=` statuses this feature adds to (1) | 200 C8, C9 | - |
-| `PATCH /transactions/:id/occurrences/:date` statuses this feature adds to (2) | 200 C19 · 400 C2 | - |
+| `PATCH /transactions/:id/occurrences/:date` statuses this feature adds to (2) | 200 C19 · 400 C2, C30, C31 | - |
 | settlement and delete routes statuses this feature adds to (2) | 200 C16, C18 · 204 C21 | - |
 | one-way doors (2) | stored shape C1, C17, C19, C28, C29 · contract fields C1, C8, C9 | - |
 | totals rule (4 filter cases) | none C12 · one account C13 · both accounts C14 · category C15 | - |
@@ -132,10 +140,10 @@ Proof: run node | ✓ transfer migration > TR29 migration 0006 makes every exist
 
 ## Swept
 
-- validation: C2, C3, C7, C23
+- validation: C2, C3, C7, C23, C30
 - failure modes: existing - each split and shift runs in one database transaction (repository); a refused request stores nothing (C2, C3)
 - idempotency: existing - settling an already settled occurrence answers 409 (`TransactionService.settle`)
-- authorization: existing - the 401, 404 and 409 answers of these routes are unchanged and keep their existing tests (transactions component and router tests); every route resolves the acting user (401 without one), another user's id answers 404, and an account of another user is refused like an unknown one (`requireOwnReferences`, now also for `destinationAccountId`, C3 shape)
+- authorization: existing - the 401, 404 and 409 answers of these routes are unchanged and keep their existing tests (transactions component and router tests); every route resolves the acting user (401 without one), another user's id answers 404, and an account of another user is refused like an unknown one (`requireOwnReferences`, now also for `destinationAccountId`, C31)
 - concurrency: n/a - a single owner; each write is one database transaction
 - data lifecycle: C25, C27, C28, C29 - deletes keep both sides, a backup keeps a transfer, the migration keeps existing data as entries
 - dependency failure: n/a - no external call

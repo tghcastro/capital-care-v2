@@ -41,11 +41,11 @@ afterEach(async () => {
   else process.env.DB_PATH = savedDbPath;
 });
 
-async function call(method: string, url: string, body?: unknown) {
+async function call(method: string, url: string, body?: unknown, as = ALICE) {
   const response = await fetch(`${base}${url}`, {
     method,
     headers: {
-      authorization: bearerFor(ALICE),
+      authorization: bearerFor(as),
       ...(body === undefined ? {} : { 'content-type': 'application/json' }),
     },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -387,5 +387,39 @@ describe('Transfers', () => {
     expect((await call('DELETE', `/categories/${savings}`)).status).toBe(204);
     const listed = await sides('2027-03');
     expect(listed.map((o) => o.categoryId)).toEqual([null, null]);
+  });
+
+  it('TR30 editing refuses a type on a transfer and a destination on an entry', async () => {
+    const id = await background();
+    const salary = (await sides('2027-03', 'Salary'))[0] as Json;
+    const onTransfer = await call('PATCH', at(id, '2027-03-10'), { type: 'receipt' });
+    expect(onTransfer.status).toBe(400);
+    expect(onTransfer.body?.detail).toBe('type must not be sent for a transfer');
+    const onEntry = await call('PATCH', at(salary.transactionId as string, '2027-03-01'), {
+      destinationAccountId: cash,
+    });
+    expect(onEntry.status).toBe(400);
+    expect(onEntry.body?.detail).toBe('destinationAccountId is only for a transfer');
+    expect((await sides('2027-03')).map((o) => [o.accountId, o.type])).toEqual([
+      [bank, 'debit'],
+      [cash, 'receipt'],
+    ]);
+    expect(await sides('2027-03', 'Salary')).toEqual([salary]);
+  });
+
+  it('TR31 a destination account that is unknown or of another user is refused', async () => {
+    const bobs = (await call('POST', '/accounts', { name: 'Bob savings' }, 'bob')).body?.id as string;
+    const common = { kind: 'transfer', date: '2027-03-10', description: 'X', categoryId: savings, accountId: bank, amount: '200' };
+    for (const destinationAccountId of [bobs, 'nope']) {
+      const response = await call('POST', '/transactions', { ...common, destinationAccountId });
+      expect(response.status).toBe(400);
+      expect(response.body?.detail).toBe('destinationAccountId must be an existing one of yours');
+    }
+    expect(await month('2027-03')).toEqual([]);
+    const id = await transfer();
+    const patched = await call('PATCH', at(id, '2027-03-10'), { destinationAccountId: bobs });
+    expect(patched.status).toBe(400);
+    expect(patched.body?.detail).toBe('destinationAccountId must be an existing one of yours');
+    expect((await sides('2027-03')).map((o) => o.accountId)).toEqual([bank, cash]);
   });
 });
