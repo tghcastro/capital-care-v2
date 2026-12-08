@@ -1,12 +1,16 @@
 # syntax=docker/dockerfile:1
 
 # Node version must match .nvmrc
-ARG NODE_VERSION=24.22.3
+ARG NODE_VERSION=24.23.0
+# Debian release: trixie (Debian 13) for every stage. It carries the security
+# fixes for zlib (CVE-2026-85091) and linux-pam (CVE-2025-6020) that the
+# bookworm images lack. Keep build and runtime stages on the same release so
+# native modules (better-sqlite3) are compiled against the glibc they run on.
 
 # Full (non-slim) image: includes python3, make and g++, which better-sqlite3
 # needs when it compiles from source. Used for build stages only; the runtime
 # stage below is slim.
-FROM node:${NODE_VERSION}-bookworm AS base
+FROM node:${NODE_VERSION}-trixie AS base
 # Pin pnpm to the version in package.json `packageManager`
 RUN npm install -g pnpm@12.21.0 && pnpm --version
 WORKDIR /app
@@ -35,7 +39,7 @@ FROM build AS deploy
 RUN pnpm --filter @capital-care/api deploy --prod /out
 
 # Runtime image: no compiler, no pnpm, no dev dependencies
-FROM node:${NODE_VERSION}-bookworm-slim AS runtime
+FROM node:${NODE_VERSION}-trixie-slim AS runtime
 ENV NODE_ENV=production \
     PORT=3000 \
     DB_PATH=/app/data/capital-care.db \
