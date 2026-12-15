@@ -182,7 +182,7 @@ jobs:
         id: claude
         timeout-minutes: 110 # under the job limit, so the report step below still runs
         continue-on-error: true # the report step posts a stop when the run ends without one
-        uses: anthropics/claude-code-action@55f40d5a5f8e26ab89392273c9ba4aa91db07a19 # v1.0.295
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         env:
           LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}
         with:
